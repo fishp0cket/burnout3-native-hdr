@@ -1,0 +1,101 @@
+# Compile the original Windows targets with the project's SHA-256 checks in place.
+name: Windows baseline
+
+on:
+  push:
+    branches: [hdr-development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'fishp0cket/burnout3-native-hdr'
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - name: Keep Unix line endings for the build scripts
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MSYS
+          update: true
+          cache: false
+          install: make python git curl tar zstd diffutils
+      - name: Prepare the pinned MinGW and SDL3 packages
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=https://repo.msys2.org/mingw/mingw64
+          win="$PWD/build-win"
+          mkdir -p "$win"/{pkgs,toolchain,sdl}
+          packages=tools/toolchain/msys2-packages.sha256
+          files="$PWD/tools/toolchain/toolchain.sha256"
+          unpack() {
+            local hash=$1 pkg=$2 dest=$3 archive="$win/pkgs/$2"
+            echo "Checking $pkg"
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error \
+              --retry 3 --connect-timeout 20 --max-time 240 "$base/$pkg" -o "$archive"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --quiet -
+            tar --zstd --no-same-owner -xf "$archive" -C "$dest"
+          }
+          # The archive list includes successive releases of several packages.
+          # Install the most recent set listed for this snapshot, then verify the actual files.
+          while read -r hash pkg; do
+            case "$pkg" in
+              ''|*-binutils-2.47-[13]-*|*.r420.*|*-zlib-1.3.2-2-*) continue ;;
+            esac
+            unpack "$hash" "$pkg" "$win/toolchain"
+          done < "$packages"
+          (cd "$win/toolchain/mingw64" && sha256sum --quiet -c "$files")
+          # This separate archive is pinned again by tools/render/build_win.sh.
+          unpack 12a874d28420f436d6bb43edc69ce579b4d4c85ec5a239e5f1e8fe49fe5f615d \
+            mingw-w64-x86_64-sdl3-3.4.2-1-any.pkg.tar.zst "$win/sdl"
+          test -s "$win/sdl/mingw64/lib/libSDL3.a"
+          test -s "$win/sdl/mingw64/lib/libSDL3.dll.a"
+      - name: Compile the Windows player, renderer, and launcher
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export WIN="$PWD/build-win"
+          export MSYS2_PKGS="$WIN/pkgs" SDL3_MINGW="$WIN/sdl/mingw64" OUT="$WIN/s0native"
+          export NATIVE_FROM=bundle CCACHE=0 RENDER=1 STRIP=1 JOBS=4
+          export B3_VERSION_HASH="${GITHUB_SHA:0:8}"
+          # The upstream WSL scripts use only wslpath -m / -w and cmd.exe /c.
+          # cygpath handles these path formats. Do not translate /c into a drive name.
+          wslpath() { cygpath "$@"; }
+          export -f wslpath
+          export MSYS2_ARG_CONV_EXCL='*'
+          mkdir -p "$OUT"
+          # Test the same Windows compiler bridge before starting ~5,000 units.
+          (
+            source tools/toolchain/wincc.sh
+            wincc_init "$WIN/toolchain/mingw64" "$PWD" "$OUT"
+            echo -dumpmachine > "$OUT/probe.rsp"
+            wincc_run "$OUT" g++.exe probe.rsp | grep -F x86_64-w64-mingw32
+          )
+          bash tools/native/build_win.sh
+          cd "$OUT"
+          targets=(native_play.exe b3render.dll Burnout3Launcher.exe SDL3.dll)
+          for target in "${targets[@]}"; do
+            test -s "$target"
+            "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$target" > "$target.info"
+            grep -F 'file format pei-x86-64' "$target.info"
+          done
+          sha256sum "${targets[@]}" | tee baseline.sha256
+          {
+            echo '### Windows x64 build'
+            echo "Commit $GITHUB_SHA"
+            echo '~~~'
+            cat baseline.sha256
+            echo '~~~'
+            echo 'Compiled and checked the PE headers. No disc data or game launch required.'
+          } >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"

@@ -52,6 +52,12 @@ W() { wslpath -m "$1"; }
 # 1.3.1: the compiles' paths relative to the stage (ccache's depend mode: the -MMD lists)
 DEBUG_G=$(case "${DEBUG_INFO:-0}" in 1) echo -g1 ;; 2) echo -g ;; esac)   # debuginfo: DEBUG_INFO=1 -g1 / 2 -g on every compile (tools/native/build_win.sh)
 FLAGS="-std=c++20 -O2 -DNDEBUG -Wall -Wextra -ffp-contract=off -Iinclude -Isdl3/include -Isrc/b3gfx $DEBUG_G"
+# Optional Windows HDR pass. Build both APIs in the staging directory so
+# normal builds still use the upstream shader bundle without requiring DXC.
+if [ -n "${B3_HDR_DXC:-}" ]; then
+  (cd "$ST" && python3 -I "$PORT/tools/render/build_hdr.py" "$B3_HDR_DXC")
+  FLAGS="$FLAGS -DB3_HDR_SHADERS=1"
+fi
 objs=()
 for s in "$ST"/src/b3asset/*.cpp "$ST"/src/b3gfx/*.cpp "$ST"/src/b3view/*.cpp "$ST"/src/b3replay/*.cpp "$ST"/src/b3settings/*.cpp "$ST"/src/native/input_keys.cpp "$ST"/src/native/input_report.cpp "$ST"/src/native/input_bindings.cpp "$ST"/tools/b3assetdump.cpp \
          "$ST"/src/b3launcher/*.cpp "$ST"/src/native/save_card.cpp "$ST"/src/native/save_formats.cpp "$ST"/src/native/save_store.cpp "$ST"/src/native/save_stats.cpp \

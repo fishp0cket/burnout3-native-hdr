@@ -35,6 +35,10 @@
 #include "b3gfx/driver_order.h"   // d3d12
 #include "far_bins.h"   // nightdist: the night far tier's screen batches
 #include "shaders_gen.h"
+#include "hdr/output.h"
+#if defined(_WIN32) && defined(B3_HDR_SHADERS)
+#include "hdr/bytecode.h"
+#endif
 
 // perf3 (include/b3gfx/perf.h): frame timing capture. The SDL_GPU calls that matter are wrapped here, so a pass, a draw, a
 // submit and the waits are counted / timed (B3_PERF_LOG; off: a plain bool test) without touching the code around them.
@@ -533,7 +537,7 @@ public:
         release_lamp_shadow_map();   // nightshadow
         if (occ_) SDL_ReleaseGPUTexture(dev_, occ_);
         for (EnvTarget& e : env_) release_env(e);   // reflect-tunnel
-        for (auto* p : {spec_pipe_, present_pipe_win_, present_pipe_off_, car_pipe_, line_pipe_, clamp_pipe_}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+        for (auto* p : {spec_pipe_, present_pipe_win_, present_pipe_off_, hdr_.pipeline, car_pipe_, line_pipe_, clamp_pipe_}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
         if (clamp_sampler_) SDL_ReleaseGPUSampler(dev_, clamp_sampler_);
         if (effect_sampler_) SDL_ReleaseGPUSampler(dev_, effect_sampler_);
         for (auto* p : effect_pipe_) if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
@@ -591,6 +595,9 @@ public:
             if (!SDL_ClaimWindowForGPUDevice(dev_, window)) return fail(err, "SDL_ClaimWindowForGPUDevice");
             step("swapchain parameters");
             window_ = window;
+#if defined(_WIN32) && defined(B3_HDR_SHADERS)
+            hdr_.options = hdr::Settings::environment();
+#endif
             if (!apply_present(opt.present)) return fail(err, "SDL_SetGPUSwapchainParameters");
             // lat1: the GPU's frame queue (SDL's default 2: the CPU may build a frame while the previous one renders,
             // which holds a GPU-bound frame back by up to one more frame)
@@ -901,7 +908,8 @@ public:
             if (SDL_WindowSupportsGPUPresentMode(dev_, window_, SDL_GPU_PRESENTMODE_IMMEDIATE)) mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
             else if (SDL_WindowSupportsGPUPresentMode(dev_, window_, SDL_GPU_PRESENTMODE_MAILBOX)) mode = SDL_GPU_PRESENTMODE_MAILBOX;
         }
-        if (!SDL_SetGPUSwapchainParameters(dev_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) return false;
+        if (!SDL_SetGPUSwapchainParameters(dev_, window_, hdr_.composition(), mode)) return false;
+        hdr_.mode = mode;
         present_ = mode == SDL_GPU_PRESENTMODE_IMMEDIATE ? "immediate" : mode == SDL_GPU_PRESENTMODE_MAILBOX ? "mailbox" : "vsync";
         return true;
     }
@@ -1197,6 +1205,7 @@ public:
     bool draw_frame(const FrameParams& fp, const std::vector<DrawItem>& items, int* w, int* h) override {
         if (!window_) return false;
         flush_uploads();
+        if (!update_output()) return false;
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
         if (!cmd) return false;
         SDL_GPUTexture* sw = nullptr;
@@ -1218,6 +1227,7 @@ public:
     bool draw_views(const std::vector<ViewPass>& views, const FrameParams& ofp, const std::vector<DrawItem>& overlay, int* w, int* h) override {
         if (!window_) return false;
         flush_uploads();
+        if (!update_output()) return false;
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev_);
         if (!cmd) return false;
         SDL_GPUTexture* sw = nullptr;
@@ -1608,8 +1618,36 @@ private:
         return true;
     }
 
+    bool update_output() {
+#if defined(_WIN32) && defined(B3_HDR_SHADERS)
+        return hdr_.update(dev_, window_, ps2_output_, swap_format_, [&]() -> SDL_GPUGraphicsPipeline* {
+            SDL_GPUShaderCreateInfo si{};
+            si.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            si.entrypoint = "main";
+            si.num_uniform_buffers = 1;
+            si.num_samplers = d3d12_ ? kD3d12Samplers : 1;   // bind_fs pads D3D12 tables
+            if (d3d12_) {
+                si.format = SDL_GPU_SHADERFORMAT_DXIL;
+                si.code = hdr::dxil;
+                si.code_size = sizeof hdr::dxil;
+            } else if (vulkan_) {
+                si.format = SDL_GPU_SHADERFORMAT_SPIRV;
+                si.code = hdr::spv;
+                si.code_size = sizeof hdr::spv;
+            } else return nullptr;
+            SDL_GPUShader* fs = SDL_CreateGPUShader(dev_, &si);
+            if (!fs) return nullptr;
+            auto* pipe = fullscreen_pipeline(SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, false, fs);
+            SDL_ReleaseGPUShader(dev_, fs);
+            return pipe;
+        });
+#else
+        return true;
+#endif
+    }
+
     // Full-screen passes: the specular add inside the scene pass, the present into the output.
-    SDL_GPUGraphicsPipeline* fullscreen_pipeline(SDL_GPUTextureFormat fmt, bool specular) {
+    SDL_GPUGraphicsPipeline* fullscreen_pipeline(SDL_GPUTextureFormat fmt, bool specular, SDL_GPUShader* output = nullptr) {
         SDL_GPUColorTargetDescription ct{};
         ct.format = fmt;
         if (specular) {  // GS ALPHA 0x58: Cd + Cs * Ad (Ad = frame alpha As / 128); frame alpha unchanged
@@ -1623,7 +1661,7 @@ private:
         }
         SDL_GPUGraphicsPipelineCreateInfo pi{};
         pi.vertex_shader = fsq_vs_;
-        pi.fragment_shader = specular ? spec_fs_ : present_fs_;
+        pi.fragment_shader = specular ? spec_fs_ : (output ? output : present_fs_);
         pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -5463,7 +5501,9 @@ private:
         oi.store_op = SDL_GPU_STOREOP_STORE;
         SDL_GPURenderPass* pp = SDL_BeginGPURenderPass(cmd, &oi, 1, nullptr);
         t.shown = true;
-        SDL_GPUGraphicsPipeline*& present = fmt == swap_format_ ? present_pipe_win_ : present_pipe_off_;
+        // F12, offscreen renders and photo-mode readbacks always keep their SDR pipeline.
+        const bool hdr = hdr_.active && &t == &win_targets_ && fmt == SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+        SDL_GPUGraphicsPipeline*& present = hdr ? hdr_.pipeline : (fmt == swap_format_ ? present_pipe_win_ : present_pipe_off_);
         if (!present) present = fullscreen_pipeline(fmt, false);
         if (present) {
             SDL_BindGPUGraphicsPipeline(pp, present);
@@ -5472,8 +5512,9 @@ private:
             // perf1: y = the ordered dither (output steps); ps2out: z on, w the DIMX matrix; then the output's size
             const int phase = fp.output_phase >= 0 ? fp.output_phase : int(present_count_);
             ++present_count_;
-            const float sc[8] = {fp.present_scale, dither_, ps2_output_ ? 1.0f : 0.0f, float(phase & 3), float(t.w), float(t.h), 0, 0};   // (the target's size: the PS2 grid scaled with it)
-            SDL_PushGPUFragmentUniformData(cmd, 0, sc, sizeof sc);
+            float sc[8] = {fp.present_scale, dither_, ps2_output_ ? 1.0f : 0.0f, float(phase & 3), float(t.w), float(t.h), 0, 0};   // (the target's size: the PS2 grid scaled with it)
+            if (hdr) hdr_.uniforms(fp.present_scale, sc);
+            SDL_PushGPUFragmentUniformData(cmd, 0, sc, hdr ? 4 * sizeof(float) : sizeof sc);
             SDL_DrawGPUPrimitives(pp, 3, 1, 0, 0);
         }
         SDL_EndGPURenderPass(pp);
@@ -5790,6 +5831,7 @@ private:
     std::uint64_t wait_ns_ = 0;   // perf4: take_wait_ns
     double warm_ms_ = 0;          // perf4: warm_pipelines' time
     std::uint64_t occ_frames_ = 0, occ_drawn_ = 0, occ_skipped_ = 0;   // perf4: the sun occlusion pass
+    hdr::Output hdr_;
     SDL_GPUTextureFormat swap_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
     SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     int msaa_ = 1;

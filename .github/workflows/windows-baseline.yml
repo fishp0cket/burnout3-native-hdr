@@ -1,9 +1,12 @@
-# Compile the original Windows targets with the project's SHA-256 checks in place.
-name: Windows baseline
+# Normal pushes build the renderer for the stock 1.5.2 player.
+# Use [full-build] in the commit message to compile the entire Windows player too.
+name: Windows HDR
 
 on:
   push:
     branches: [hdr-development]
+    paths-ignore:
+      - '**.md'
 
 permissions:
   contents: read
@@ -47,34 +50,32 @@ jobs:
             printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --quiet -
             tar --zstd --no-same-owner -xf "$archive" -C "$dest"
           }
-          # The manifest includes multiple releases. Pick the binutils package
-          # matching the shipped linker, then verify the whole compiler tree.
-          linker=$(awk '$2=="./bin/ld.exe"{print $1}' "$files")
-          test -n "$linker"
-          found=false
+          # Version 1.5.2's file manifest matches binutils 2.47-3 and zlib 1.3.2-2.
           while read -r hash pkg; do
             case "$pkg" in
-              ''|*.r420.*|*-zlib-1.3.2-3-*) continue ;;
-              *-binutils-*)
-                if "$found"; then continue; fi
-                unpack "$hash" "$pkg" "$win/toolchain"
-                if [[ $(sha256sum "$win/toolchain/mingw64/bin/ld.exe" | cut -d' ' -f1) == "$linker" ]]; then
-                  echo "Matched $pkg"
-                  found=true
-                fi
-                continue ;;
+              ''|*-binutils-2.47-[14]-*|*.r420.*|*-zlib-1.3.2-3-*) continue ;;
             esac
             unpack "$hash" "$pkg" "$win/toolchain"
           done < "$packages"
-          test "$found" = true
           (cd "$win/toolchain/mingw64" && sha256sum --quiet -c "$files")
           # This separate archive is pinned again by tools/render/build_win.sh.
           unpack 12a874d28420f436d6bb43edc69ce579b4d4c85ec5a239e5f1e8fe49fe5f615d \
             mingw-w64-x86_64-sdl3-3.4.2-1-any.pkg.tar.zst "$win/sdl"
           test -s "$win/sdl/mingw64/lib/libSDL3.a"
           test -s "$win/sdl/mingw64/lib/libSDL3.dll.a"
-      - name: Compile the Windows player, renderer, and launcher
+      - name: Fetch the pinned DXC release for both HDR shader formats
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip'
+          $hash = 'ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1'
+          Invoke-WebRequest -Uri $url -OutFile build-win/dxc.zip
+          if ((Get-FileHash build-win/dxc.zip -Algorithm SHA256).Hash -ne $hash) { throw 'DXC archive hash mismatch' }
+          Expand-Archive -Path build-win/dxc.zip -DestinationPath build-win/dxc
+      - name: Compile and verify the Windows HDR renderer
         shell: msys2 {0}
+        env:
+          FULL_BUILD: ${{ contains(github.event.head_commit.message, '[full-build]') }}
         run: |
           set -euo pipefail
           export WIN="$PWD/build-win"
@@ -94,20 +95,59 @@ jobs:
             echo -dumpmachine > "$OUT/probe.rsp"
             wincc_run "$OUT" g++.exe probe.rsp | grep -F x86_64-w64-mingw32
           )
-          bash tools/native/build_win.sh
-          cd "$OUT"
-          targets=(native_play.exe b3render.dll Burnout3Launcher.exe SDL3.dll)
-          for target in "${targets[@]}"; do
-            test -s "$target"
-            "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$target" > "$target.info"
-            grep -F 'file format pei-x86-64' "$target.info"
+          export B3_HDR_DXC="$WIN/dxc/bin/x64/dxc.exe"
+          test -s "$B3_HDR_DXC"
+          for name in test_hdr test_hdr_output; do
+            printf '%s\n' -std=c++20 -O2 -Wall -Wextra -Werror -Isrc "tests/$name.cpp" -static -o "build-win/$name.exe" > "$OUT/$name.rsp"
+            (
+              source tools/toolchain/wincc.sh
+              wincc_init "$WIN/toolchain/mingw64" "$PWD" "$OUT"
+              wincc_run "$PWD" g++.exe "build-win/s0native/$name.rsp"
+            )
+            "$WIN/$name.exe"
           done
-          sha256sum "${targets[@]}" | tee baseline.sha256
+          targets=(b3render.dll Burnout3Launcher.exe SDL3.dll)
+          if [ "$FULL_BUILD" = true ]; then
+            bash tools/native/build_win.sh
+            targets+=(native_play.exe)
+          else
+            bash tools/render/build_win.sh
+          fi
+          for target in "${targets[@]}"; do
+            test -s "$OUT/$target"
+            "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$OUT/$target" > "$OUT/$target.info"
+            grep -F 'file format pei-x86-64' "$OUT/$target.info"
+          done
+          # Catch a build which accidentally compiled the SDR-only code path.
+          grep -aFq '[HDR] scRGB FP16 active' "$OUT/b3render.dll"
+          bash tools/render/package_hdr.sh
           {
-            echo '### Windows x64 build'
+            echo '### Windows x64 HDR renderer'
             echo "Commit $GITHUB_SHA"
             echo '~~~'
-            cat baseline.sha256
+            cat "$WIN/hdr-test/SHA256SUMS.txt"
             echo '~~~'
-            echo 'Compiled and checked the PE headers. No disc data or game launch required.'
+            echo 'Test renderer only. Screen output still needs an HDR PC.'
           } >> "$(cygpath -u "$GITHUB_STEP_SUMMARY")"
+      - name: Load the DLL and check the renderer entry points
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = (Resolve-Path build-win/hdr-test/b3render.dll).Path
+          $module = [System.Runtime.InteropServices.NativeLibrary]::Load($file)
+          try {
+            foreach ($symbol in 'b3r_open','b3r_open_main','b3r_run_main','b3r_submit','b3r_close') {
+              [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($module, $symbol)
+              Write-Host "Found $symbol"
+            }
+          } finally {
+            [System.Runtime.InteropServices.NativeLibrary]::Free($module)
+          }
+      - name: Attach the renderer and instructions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: b3render-hdr-win64-${{ github.run_number }}
+          path: build-win/hdr-test/
+          if-no-files-found: error
+          retention-days: 14
+

@@ -113,11 +113,16 @@ jobs:
           else
             bash tools/render/build_win.sh
           fi
-          for target in "${targets[@]}"; do
-            test -s "$OUT/$target"
-            "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$OUT/$target" > "$OUT/$target.info"
-            grep -F 'file format pei-x86-64' "$OUT/$target.info"
-          done
+          # Argument conversion is off for cmd /c. Give native objdump
+          # relative filenames instead of MSYS paths beginning with /d/.
+          (
+            cd "$OUT"
+            for target in "${targets[@]}"; do
+              test -s "$target"
+              "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$target" > "$target.info"
+              grep -F 'file format pei-x86-64' "$target.info"
+            done
+          )
           # Catch a build which accidentally compiled the SDR-only code path.
           grep -aFq '[HDR] scRGB FP16 active' "$OUT/b3render.dll"
           bash tools/render/package_hdr.sh

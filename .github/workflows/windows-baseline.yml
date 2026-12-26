@@ -47,14 +47,26 @@ jobs:
             printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --quiet -
             tar --zstd --no-same-owner -xf "$archive" -C "$dest"
           }
-          # The archive list includes successive releases of several packages.
-          # Install the most recent set listed for this snapshot, then verify the actual files.
+          # The manifest includes multiple releases. Pick the binutils package
+          # matching the shipped linker, then verify the whole compiler tree.
+          linker=$(awk '$2=="./bin/ld.exe"{print $1}' "$files")
+          test -n "$linker"
+          found=false
           while read -r hash pkg; do
             case "$pkg" in
-              ''|*-binutils-2.47-[13]-*|*.r420.*|*-zlib-1.3.2-2-*) continue ;;
+              ''|*.r420.*|*-zlib-1.3.2-3-*) continue ;;
+              *-binutils-*)
+                if "$found"; then continue; fi
+                unpack "$hash" "$pkg" "$win/toolchain"
+                if [[ $(sha256sum "$win/toolchain/mingw64/bin/ld.exe" | cut -d' ' -f1) == "$linker" ]]; then
+                  echo "Matched $pkg"
+                  found=true
+                fi
+                continue ;;
             esac
             unpack "$hash" "$pkg" "$win/toolchain"
           done < "$packages"
+          test "$found" = true
           (cd "$win/toolchain/mingw64" && sha256sum --quiet -c "$files")
           # This separate archive is pinned again by tools/render/build_win.sh.
           unpack 12a874d28420f436d6bb43edc69ce579b4d4c85ec5a239e5f1e8fe49fe5f615d \

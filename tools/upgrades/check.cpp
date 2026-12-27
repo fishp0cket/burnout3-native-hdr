@@ -128,7 +128,12 @@ int main(){
  change("WORLD TOUR MODS",1);change("CUSTOM SECONDS",427);change("RIVAL LIMIT",2);
  change("SAVE TO SLOT",1);change("SLOT",1);change("RIVAL LIMIT",4);change("SAVE TO SLOT",1);
  change("RESET GAMEPLAY",1);assert(!custom.wtup_enable);
- custom=from_ini(to_ini(custom));change("LOAD SLOT",1);assert(custom.wtup_grid==4);
+ custom=from_ini(to_ini(custom));
+ custom.hd_pack_dir=std::string(250,'d');custom.music_folder=std::string(250,'m');
+ auto payload=hset_encode(custom,123);unsigned nbytes=0;
+ assert(!payload.empty() && hset_serial(payload.data(),&nbytes)==123);
+ assert(from_ini(std::string_view(reinterpret_cast<const char*>(payload.data()+16),nbytes))==custom);
+ change("LOAD SLOT",1);assert(custom.wtup_grid==4);
  change("SLOT",0);change("LOAD SLOT",1);
  assert(custom.wtup_grid==2 && custom.wtup_seconds==427);
  custom.wtup_hold=1;custom.wtup_aggro=6;custom.wtup_pace=4;custom.wtup_catchup=1;custom.wtup_longlaps=3;

@@ -666,7 +666,21 @@ bool save_merged(const std::string& path, const Settings& base, Settings& mine, 
 }
 
 std::vector<std::uint8_t> hset_encode(const Settings& s, std::uint32_t serial) {
-    const std::string body = to_ini(s);
+    // The 4096-byte guest mailbox is fixed. Keep the disk INI explicit, but
+    // transmit only changed keys. The receiver starts with Settings{}.
+    static const Settings defaults{};
+    std::string body="version="+std::to_string(kIniVersion)+"\n";
+    for(const Key& k:kKeys) {
+        if(k.flag ? s.*k.flag==defaults.*k.flag : s.*k.num==defaults.*k.num) continue;
+        body+=k.name;
+        body+='=';
+        body+=std::to_string(k.flag ? int(s.*k.flag) : s.*k.num);
+        body+='\n';
+    }
+    if(s.filter!=defaults.filter) body+="filter="+std::string(kFilterNames[static_cast<int>(s.filter)])+"\n";
+    if(!s.hd_pack_dir.empty()) body+="hd_pack_dir="+s.hd_pack_dir+"\n";
+    if(!s.music_folder.empty()) body+="music_folder="+s.music_folder+"\n";
+    if(!s.language.empty()) body+="language="+s.language+"\n";
     std::vector<std::uint8_t> out(16 + ((body.size() + 15) & ~std::size_t(15)), 0);
     const std::uint32_t head[4] = {kHsetMagic, serial, std::uint32_t(body.size()), 0};
     std::memcpy(out.data(), head, 16);

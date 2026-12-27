@@ -1396,6 +1396,10 @@ const Lookup* lookup_for(const std::string& code) {
                 return a.literal > b.literal;
             });
         }
+        #include "tour_text.inc"
+        for(std::size_t i=0;i<std::size(tour_codes);++i)
+            for(const auto& row:tour_text)
+                m[tour_codes[i]].exact.emplace(row[0],row[i+1]);
         return m;
     }();
     const auto it = all.find(code);

@@ -79,7 +79,7 @@ TEST(trafficfar_car_detail_and_traffic_distance) {
             if (t.rows[k].id == 743) {
                 ++seen;
                 const Row& r = t.rows[k];
-                CHECK(r.label == "TRAFFIC DISTANCE" && t.label == "GRAPHICS" && r.value == 1 && r.values.size() == 2 && k > 0 &&
+                CHECK(r.label == "TRAFFIC DISTANCE" && t.label == "UPGRADES" && r.value == 1 && r.values.size() == 2 && k > 0 &&
                       t.rows[k - 1].label == "DRAW DISTANCE");
                 Settings x;
                 CHECK(apply_edit(x, Edit{r.id, 0, 0, false}) && x.traffic_distance == 0);
@@ -158,7 +158,7 @@ TEST(fov_scale) {
 
 TEST(every_row_applies) {
     const Content c = build_content(Settings{}, Env{true});
-    CHECK(c.tabs.size() == 9);   // settingsui: DISPLAY GRAPHICS EFFECTS CAR CONTROLS AUDIO GAME EXTRAS MODS (SAVES with a card)
+    CHECK(c.tabs.size() == 10);   // settingsui: DISPLAY GRAPHICS EFFECTS CAR CONTROLS AUDIO GAME EXTRAS UPGRADES MODS (SAVES with a card)
     int rows = 0;
     for (const Tab& t : c.tabs)
         for (const Row& r : t.rows) {
@@ -272,7 +272,7 @@ TEST(saves_tab) {
     e.profile_used = {true, true, false, false, false};
     e.saves_folder = "/saves";
     const Content c = build_content(Settings{}, e);
-    CHECK(c.tabs.size() == 10 && c.tabs[8].label == "SAVES" && c.tabs.back().label == "MODS");   // settingsui: SAVES, then MODS
+    CHECK(c.tabs.size() == 11 && c.tabs[8].label == "SAVES" && c.tabs.back().label == "MODS");   // settingsui: SAVES, then MODS
     const Tab& t = c.tabs[8];
     bool file = false, ex = false, im = false, folder = false;
     for (const Row& r : t.rows) {
@@ -481,7 +481,7 @@ TEST(bloom_level_row) {
     for (const auto& t : build_content(d, Env{true}).tabs)
         for (const auto& r : t.rows)
             if (r.label == "BLOOM") {
-                found = t.label == "EFFECTS" && r.id == 260 && r.value == 1 && r.values.size() == 3;
+                found = t.label == "UPGRADES" && r.id == 260 && r.value == 1 && r.values.size() == 3;
                 Settings x;
                 CHECK(apply_edit(x, Edit{r.id, 2, 0, false}) && x.bloom && x.bloom_level == 2);
                 CHECK(apply_edit(x, Edit{r.id, 0, 0, false}) && !x.bloom && x.bloom_level == 2);
@@ -1272,7 +1272,7 @@ TEST(music_folder_and_playlist) {
         Env both;
         both.music = true;
         both.profile = 1;
-        CHECK(build_content(Settings{}, both).tabs.size() == 10);
+        CHECK(build_content(Settings{}, both).tabs.size() == 11);
     }
     Env e;
     e.music = true;
@@ -1337,7 +1337,7 @@ TEST(accessibility_rows) {
     CHECK(matching_preset(s) == Preset::kHigh);
     for (const Env& env : {Env{true}, Env{false}}) {   // (the launcher's Env too: no music, no card)
         const Content c = build_content(Settings{}, env);
-        CHECK(c.tabs.size() == 9);
+        CHECK(c.tabs.size() == 10);
         const Tab* in = nullptr;
         for (const Tab& t : c.tabs) if (t.label == "GAME") in = &t;
         CHECK(in != nullptr);
@@ -1767,7 +1767,7 @@ TEST(world_tour_traffic_rows) {
     CHECK(b.world_tour_traffic >= 0 && b.world_tour_traffic <= 5 && b.world_tour_traffic_check >= 0 && b.world_tour_traffic_check <= 2);
 }
 
-// extrascount: EXTRAS COUNT FOR PROGRESS, the EXTRAS tab's first row (PROGRESS), off by default: the word's bit 30, not in
+// extrascount: EXTRAS COUNT FOR PROGRESS, the UPGRADES tab's progress permission, off by default: the word's bit 30, not in
 // "all" (a recording from before it kept its races apart), in the ini
 TEST(extras_count_row) {
     const Settings d{};
@@ -1775,11 +1775,11 @@ TEST(extras_count_row) {
     CHECK((kExtrasAll & kExtraCount) == 0 && (kExtrasMask & kExtraCount) != 0);
     const Content c = build_content(d, Env{true});
     const Tab* x = nullptr;
-    for (const Tab& t : c.tabs) if (t.label == "EXTRAS") x = &t;
-    CHECK(x && x->rows.size() > 2);
-    if (!x || x->rows.size() < 2) return;
-    CHECK(x->rows[0].kind == RowKind::kSection && x->rows[0].label == "PROGRESS");
-    const Row& row = x->rows[1];
+    for (const Tab& t : c.tabs) if (t.label == "UPGRADES") x = &t;
+    CHECK(x && x->rows.size() > 3);
+    if (!x || x->rows.size() < 4) return;
+    CHECK(x->rows[1].kind == RowKind::kSection && x->rows[2].label == "WORLD TOUR MODS");
+    const Row& row = x->rows[3];
     CHECK(row.label == "EXTRAS COUNT FOR PROGRESS" && row.value == 0);
     Settings s;
     CHECK(apply_edit(s, Edit{row.id, 1, 0, false}) && s.extras_count && (extras_bits(s) & kExtraCount) != 0);
@@ -1821,7 +1821,7 @@ TEST(extras_tab_rows_and_bits) {
     CHECK(all == (kExtrasMask & ~(kExtraNightWorldTour | kExtraRainWorldTour | kExtraWorldTourCars | kExtraCount)));   // (extrascount: below)
     CHECK((kExtrasAll & (kExtraNight | kExtraRain | kExtraNightWorldTour | kExtraRainWorldTour)) == 0);   // "all": not the experimental ones
     CHECK((kExtrasAll & kExtraWorldTourCars) == 0 && (kExtrasMask & kExtraWorldTourCars) != 0);   // (nor wtextra's: older recordings)
-    CHECK(rows == 21 + 2 + 5 + 6 + 1 + 2 + 1);   // (+1: extrascount's PROGRESS row)   // (+2: wttraffic's WORLD TOUR rows)
+    CHECK(rows == 21 + 2 + 5 + 6 + 1);  // Progress and both World Tour traffic rows moved to UPGRADES.
     // EXPERIMENTAL NIGHT / RAIN, each combination: MOON (GRAPHICS > LIGHTING) and NIGHT IN WORLD TOUR with NIGHT, RAIN
     // VOLUME (AUDIO) and RAIN IN WORLD TOUR with RAIN; the World Tour values in the word only with their row
     for (int k = 0; k < 4; ++k) {
@@ -4145,7 +4145,7 @@ TEST(settingsui_tabs_and_sections) {
     const Content c = build_content(Settings{}, e);
     std::vector<std::string> tabs;
     for (const Tab& t : c.tabs) tabs.push_back(t.label);
-    CHECK((tabs == std::vector<std::string>{"DISPLAY", "GRAPHICS", "EFFECTS", "CAR", "CONTROLS", "AUDIO", "GAME", "EXTRAS", "SAVES", "MODS"}));
+    CHECK((tabs == std::vector<std::string>{"DISPLAY", "GRAPHICS", "EFFECTS", "CAR", "CONTROLS", "AUDIO", "GAME", "EXTRAS", "SAVES", "UPGRADES", "MODS"}));
     const auto sections = [](const Tab& t) {
         std::vector<std::string> o;
         for (const Row& r : t.rows)
@@ -4161,8 +4161,9 @@ TEST(settingsui_tabs_and_sections) {
     CHECK((sections(c.tabs[5]) == std::vector<std::string>{"OUTPUT", "RACE SOUNDS", "MUSIC"}));   // audioq: OUTPUT; hudmods: RACE SOUNDS
     CHECK(c.tabs[5].rows[0].label == "VOLUMES AND DJ" && c.tabs[5].rows[0].disabled);
     CHECK((sections(c.tabs[6]) == std::vector<std::string>{"INTERFACE", "LANGUAGE AND UNITS", "MODES", "ACCESSIBILITY", "STARTING AND LOADING"}));
-    CHECK((sections(c.tabs[7]) == std::vector<std::string>{"PROGRESS", "SINGLE EVENT", "SELECT OPTIONS", "SELECT CAR", "WORLD TOUR", "GAMEPLAY", "PARTY MODES", "EXPERIMENTAL", "REPLAYS"}));   // extras
-    CHECK((sections(c.tabs[9]) == std::vector<std::string>{"DEVELOPER"}));
+    CHECK((sections(c.tabs[7]) == std::vector<std::string>{"SINGLE EVENT", "SELECT OPTIONS", "SELECT CAR", "GAMEPLAY", "PARTY MODES", "EXPERIMENTAL", "REPLAYS"}));   // extras
+    CHECK((sections(c.tabs[9]) == std::vector<std::string>{"WORLD TOUR   /   NEXT EVENT", "ROAD RAGE   /   NEXT EVENT", "BOOST   /   NEXT EVENT", "TRAFFIC   /   NEXT EVENT", "DISPLAY   /   LIVE", "CRASH PHYSICS   /   NEXT EVENT", "RIVALS   /   NEXT EVENT", "PRESETS   /   LOCAL"}));
+    CHECK((sections(c.tabs[10]) == std::vector<std::string>{"DEVELOPER"}));
     // each tab's first row is selectable, or a section heading followed by one
     for (const Tab& t : c.tabs) CHECK(!t.rows.empty() && (t.rows[0].kind != RowKind::kSection || t.rows.size() > 1));
     // the launcher's: no SAVES (its own page), the controls / music / HD pack rows open its pages
@@ -4171,7 +4172,7 @@ TEST(settingsui_tabs_and_sections) {
     const Content lc = build_content(Settings{}, l);
     tabs.clear();
     for (const Tab& t : lc.tabs) tabs.push_back(t.label);
-    CHECK((tabs == std::vector<std::string>{"DISPLAY", "GRAPHICS", "EFFECTS", "CAR", "CONTROLS", "AUDIO", "GAME", "EXTRAS", "MODS"}));
+    CHECK((tabs == std::vector<std::string>{"DISPLAY", "GRAPHICS", "EFFECTS", "CAR", "CONTROLS", "AUDIO", "GAME", "EXTRAS", "UPGRADES", "MODS"}));
     int links = 0;
     for (const Tab& t : lc.tabs)
         for (const Row& r : t.rows) {

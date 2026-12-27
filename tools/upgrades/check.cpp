@@ -3,6 +3,8 @@
 #include "party_modes.h"
 #include "game_mods.h"
 #include <cassert>
+#include "tour_pnach.h"
+#include <sstream>
 #include <bit>
 #include <iostream>
 using namespace b3settings;
@@ -39,14 +41,14 @@ int main(){
    assert(from_ini(to_ini(copy))==copy);
    std::cout<<r.label<<"\n";
  }
- assert(hud==12 && native==22);
+ assert(hud==12 && native==37);
  assert(c.tabs.back().rows[1].label=="TEST");
- for (int cat=1;cat<=6;++cat){
+ for (int cat=1;cat<=9;++cat){
     auto pick=s; pick.wtup_category=cat;
     auto filtered=build_content(pick,env);
     const auto& rows=filtered.tabs[index].rows;
     assert(rows.size()>=3 && rows.front().label=="CATEGORY" && rows[1].kind==RowKind::kSection);
-    if(cat==6) assert(rows.size()==14);
+    if(cat==9) assert(rows.size()==14);
  }
  assert(duplicate_ids(build_content(s,Env{})).empty());
  for (int grav=0;grav<4;++grav) for(int lap=0;lap<=5;++lap)
@@ -115,6 +117,38 @@ int main(){
  b3host::store<unsigned>(0x601580,0x64d3b0);b3host::store<float>(0x4c9cc4,-20);
  q.driving_forces_=[](auto&,auto&){assert(b3host::load<float>(0x4c9cc4)==-10);};
  PartyModes::driving_forces(a,r);assert(b3host::load<float>(0x4c9cc4)==-20);
- std::cout<<"PASS: 15600 packed states, 6 category filters, gravity and laps"<<std::endl;
- std::cout<<"PASS: 22 native controls, 12 HUD rows, input, INI, stages, simulated hooks and 264 combinations\n";
+ Settings custom;
+ auto change=[&](std::string name,int value){
+    auto menu=build_content(custom,env);
+    for(auto& row:menu.tabs[index].rows) if(row.label==name) {
+        assert(apply_edit(custom,{row.id,std::size_t(value)}));return;
+    }
+    assert(false);
+ };
+ change("WORLD TOUR MODS",1);change("CUSTOM SECONDS",427);change("RIVAL LIMIT",2);
+ change("SAVE TO SLOT",1);change("SLOT",1);change("RIVAL LIMIT",4);change("SAVE TO SLOT",1);
+ change("RESET GAMEPLAY",1);assert(!custom.wtup_enable);
+ custom=from_ini(to_ini(custom));change("LOAD SLOT",1);assert(custom.wtup_grid==4);
+ change("SLOT",0);change("LOAD SLOT",1);
+ assert(custom.wtup_grid==2 && custom.wtup_seconds==427);
+ custom.wtup_hold=1;custom.wtup_aggro=6;custom.wtup_pace=4;custom.wtup_catchup=1;custom.wtup_longlaps=3;
+ p.advanced=[&] {return tour03(custom);};
+ stage(0,0,0,0);stage(kGoOnePlayerStage,tag,0,0);
+ assert(b3tour::race && b3tour::rivals(5)==2 && b3tour::rivals(1)==1);
+ assert(b3tour::catchup(45,80)==45 && b3tour::pace(100)==110);
+ assert(b3tour::rate(b3tour::Aggression)==2 && b3tour::flag(b3tour::Hold));
+ p.laps_=[](auto&,auto& out){out.v0.w[0]=4;};GameOptions::laps(a,r);assert(r.v0.w[0]==8);
+ stage(0,0,0,0);assert(!b3tour::active && !b3tour::race && b3tour::pace(100)==100);
+ stage(kGoOnePlayerStage,tag,0,2);GameOptions::timer(a,r);assert(b3host::load<float>(0x64E740)==427);
+ std::string ok="patch=1,EE,004C9CC4,word,C1200000\r\npatch=1,EE,0064E740,word,42F00000\n";
+ std::istringstream valid(ok);
+ b3tour::Word parsed=0;
+ assert(b3tour::parse(valid,parsed));
+ assert((parsed>>34)==10 && ((parsed>>23)&2047)==120);
+ for(auto bad:{ok+ok,ok+"patch=1,EE,00100000,word,00000000",std::string("patch=1,EE,004C9CC4,word,FFC00000"),ok+"unknown"}) {
+    std::istringstream inbad(bad);b3tour::Word dst=0;
+    assert(!b3tour::parse(inbad,dst) && !dst);
+ }
+ std::cout<<"PASS: 15600 packed states, 9 category filters, presets, PNACH, AI and laps"<<std::endl;
+ std::cout<<"PASS: 37 native controls, 12 HUD rows, input, INI, stages, simulated hooks and 264 combinations\n";
 }

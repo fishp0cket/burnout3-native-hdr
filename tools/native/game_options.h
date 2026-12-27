@@ -57,6 +57,7 @@
 #include "b3host/call.h"
 #include "b3host/host.h"
 #include "game_option_rules.h"
+#include "b3host/tour03.h"
 #include "hook_table.h"
 #include "records_guard.h"
 
@@ -84,7 +85,11 @@ public:
     // The latch from guest RAM (the current mode) and the query: native_play per VBlank, the hooks at each call.
     // True when the race's options changed.
     void set_tour_query(std::function<unsigned()> f) { tour_query_=std::move(f); }
-    float gravity() const { return tour_gravity(tour_); }
+    std::function<b3tour::Word()> advanced;
+    float gravity() const {
+        const auto g=b3tour::get(b3tour::Gravity,63);
+        return g && g<=40 ? float(g)/20.f : tour_gravity(tour_);
+    }
     float lift() const { return tour_ ? 0.25f*std::min(10u,tour_field(tour_,4,15)) : party_moon_lift(party_moon(latched())); }
     bool refresh();
     unsigned latched() const { return latch_.latched(); }
@@ -128,7 +133,8 @@ private:
         auto p=instance();
         p->laps_(a,r);
         p->refresh();
-        const auto n=tour_laps(p->tour_);
+        const auto extra=b3tour::get(b3tour::Laps,3);
+        const auto n=extra ? 5+extra : tour_laps(p->tour_);
         if(n && b3host::load<int>(kGoMenuChoices+8)==0 && r.v0.w[0]>=2 && r.v0.w[0]<=8) {
             r.v0.w[0]=n;
             r.v0.w[1]=0;
@@ -203,6 +209,9 @@ inline bool GameOptions::refresh() {
     stage_id_=id;
     tour_=wt && tour_query_ ? tour_query_() & 0x7ffffff0u : 0u;
     if(!tour_enabled(tour_)) tour_=0;
+    b3tour::active=tour_ && advanced ? advanced() : 0;
+    b3tour::race=tour_ && b3host::load<int>(kGoMenuChoices+8)==0;
+    b3tour::radius=tour_rate(tour_,27);
     if(id) latch_.step(true,wt ? tour_party(tour_) : (query_ ? query_() : 0u));
     return old!=latched();
 }
@@ -210,7 +219,7 @@ inline bool GameOptions::refresh() {
 inline unsigned GameOptions::record_bits() const {
     const int mode=b3host::load<int>(kGoMenuChoices+8);
     return game_options_record_bits(latched(),mode==kGoCrashMode) |
-           (tour_changes(tour_,mode==2) ? unsigned(kGameOptParty) : 0u);
+           ((b3tour::active || tour_changes(tour_,mode==2)) ? unsigned(kGameOptParty) : 0u);
 }
 
 // Player 1 score at +10C0, CB3Burn at score +CC. Scope changes to the original call.
@@ -259,7 +268,10 @@ inline void GameOptions::timer(const b3host::CallArgs& a,b3host::CallResult& r) 
     p->refresh();
     constexpr float times[]={0,60,90,120,180,240,300,-1};
     const unsigned idx=tour_field(p->tour_,14);
-    if(idx && b3host::load<int>(kGoMenuChoices+8)==2) b3host::store<float>(0x64E740u,times[idx]);
+    const auto seconds=b3tour::get(b3tour::Seconds,2047);
+    if(b3host::load<int>(kGoMenuChoices+8)!=2) return;
+    if(seconds && seconds<=1800) b3host::store<float>(0x64E740u,float(seconds));
+    else if(idx) b3host::store<float>(0x64E740u,times[idx]);
 }
 
 inline bool GameOptions::install(HookTable& hooks) {
@@ -288,6 +300,9 @@ inline bool GameOptions::install(HookTable& hooks) {
         return false;
     }
     instance() = this;
+    b3tour::active=0;
+    b3tour::race=false;
+    b3tour::sync_stage=[] { if(auto p=instance()) p->refresh(); };
     return true;
 }
 
@@ -385,6 +400,12 @@ inline void GameOptions::blast(const b3host::CallArgs& a, b3host::CallResult& r)
     const unsigned w = p->latch_.latched();
     const b3host::gaddr pm = a.gpr[0].w[0], veh = a.gpr[1].w[0];
     const int p2 = int(a.gpr[2].w[0]), p3 = int(a.gpr[3].w[0]);
+    struct RestoreBlast {
+        bool previous=b3tour::player_blast;
+        ~RestoreBlast(){ b3tour::player_blast=previous; }
+    } restore;
+    b3tour::player_blast=p->tour_ && (w & kGameOptCrashbreaker) && p2==0 && veh &&
+        (b3host::load<unsigned>(veh+kComboCar)&0x01ffffffu)==0x64d3b0u;
     if (!(w & kGameOptCrashbreaker) || !(w & kGameOptCrashFull) || p2 != 0 || !p->breaker_on()) { p->blast_(a, r); return; }
     auto f32 = [](b3host::gaddr x) { return b3host::load<float>(x); };
     const b3host::gaddr own = b3host::load<std::uint32_t>(veh + kComboCar);   // the exploding car (CB3RaceCar)

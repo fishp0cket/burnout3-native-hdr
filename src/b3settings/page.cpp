@@ -100,6 +100,7 @@ enum : std::uint32_t {
     kRowExtraWorldTourCars = 723,   // wtextra: EXTRA CARS IN WORLD TOUR (SELECT CAR, with CUSTOM or BETA on)
     kRowWorldTourTraffic = 724, kRowWorldTourTrafficCheck = 725,   // wttraffic: the WORLD TOUR section
     kRowExtrasCount = 726,   // extrascount: EXTRAS COUNT FOR PROGRESS (the PROGRESS section, the tab's first)
+    kUp_hold = 0x15200, kUp_quick, kUp_steer, kUp_impact, kUp_blast, kUp_catchup, kUp_aggro, kUp_pace, kUp_grid, kUp_seconds, kUp_import, kUp_longlaps, kUp_slot, kUp_save, kUp_load, kUp_reset,
     kUp_category = 0x15100, kUp_gravity, kUp_laps,
     kUp_enable = 0x15000, kUp_lift, kUp_crash, kUp_breaker, kUp_hits, kUp_damage_off, kUp_timer, kUp_infinite, kUp_drain, kUp_earn, kUp_deform, kUp_reach,
     kSection = 0xFFFF0000u,
@@ -1269,16 +1270,18 @@ Content build_content(const Settings& s, const Env& env) {
         u.rows.push_back(choice(kUp_breaker, "CRASHBREAKER", {"Off","Traffic","Full"}, s.wtup_breaker, "Full includes nearby rivals. Crash junctions keep their own rules."));
         if (s.wtup_breaker) u.rows.push_back(choice(kUp_hits, "CRASHBREAKER AFTER", {"0","1","2","3"}, s.wtup_hits, "Vehicles involved before the button activates. Zero arms immediately."));
         const std::vector<std::string> rates{"50%","75%","100%","125%","150%"};
-        if (s.wtup_breaker==2) u.rows.push_back(choice(kUp_reach, "RIVAL BLAST RADIUS", rates, s.wtup_reach, "Full only. Changes reach against race cars. Traffic radius stays original."));
+        if (s.wtup_breaker) u.rows.push_back(choice(kUp_reach, "BLAST RADIUS", rates, s.wtup_reach, "Player blast reach for traffic and, in Full mode, rivals."));
         u.rows.push_back(choice(kUp_gravity, "DRIVING GRAVITY", {"25%","50%","100%","150%"}, s.wtup_gravity,
             "Player only during driving forces. Wrecks and AI keep their own physics."));
         u.rows.push_back(choice(kUp_laps, "CIRCUIT LAPS", {"Game","1","2","3","4","5"}, s.wtup_laps,
             "Overrides multi-lap World Tour races only. Use Game for the original event length."));
         u.rows.push_back(choice(kUp_deform, "CAR DEFORMATION", {"None","50%","100%","150%","200%"}, s.wtup_deform, "Body deformation on impact for race cars. Health is separate."));
+        u.rows.push_back(choice(kUp_longlaps,"EXTENDED LAPS",{"Off","6","7","8"},s.wtup_longlaps,"Overrides Circuit Laps on multi-lap races."));
         u.rows.push_back(section(161, "ROAD RAGE   /   NEXT EVENT"));
         u.rows.push_back(toggle(kUp_damage_off, "DISABLE PLAYER DAMAGE", s.wtup_damage_off!=0, "Stops player health deductions in Road Rage. Crashes still occur."));
         u.rows.push_back(choice(kUp_timer, "TIME LIMIT", {"Game","60 s","90 s","120 s","180 s","240 s","300 s","Unlimited"}, s.wtup_timer,
             "Unlimited disables the timeout. Events that finish on timeout may require a restart. Use Game for medal runs."));
+        u.rows.push_back(slider(kUp_seconds,"CUSTOM SECONDS",1801,s.wtup_seconds,s.wtup_seconds?std::to_string(s.wtup_seconds):"Off","1-1800 seconds overrides Time Limit. Set to zero for the preset."));
         u.rows.push_back(section(162, "BOOST   /   NEXT EVENT"));
         u.rows.push_back(toggle(kUp_infinite, "UNLIMITED BOOST", s.wtup_infinite!=0, "Keeps player boost full during World Tour races."));
         if (!s.wtup_infinite) {
@@ -1293,6 +1296,25 @@ Content build_content(const Settings& s, const Env& env) {
         move_row(kRowWholeTrack);
         move_row(kRowTrafficDistance);
         move_row(kRowBloomLevel);
+        const std::vector<std::string> tune03{"100%","0%","50%","75%","125%","150%","200%"};
+        u.rows.push_back(section(166,"CRASH PHYSICS   /   NEXT EVENT"));
+        u.rows.push_back(toggle(kUp_hold,"UNLIMITED AFTERTOUCH",s.wtup_hold,"Hold Aftertouch to extend the wreck. Release to recover."));
+        u.rows.push_back(choice(kUp_steer,"AFTERTOUCH STRENGTH",tune03,s.wtup_steer,"Scales airborne steering during a wreck."));
+        u.rows.push_back(choice(kUp_impact,"RIVAL IMPACT",tune03,s.wtup_impact,"Scales the launch impulse when AI cars start crashing, including takedowns."));
+        u.rows.push_back(choice(kUp_blast,"CRASHBREAKER FORCE",tune03,s.wtup_blast,"Player blast impulse on vehicles in range."));
+        u.rows.push_back(toggle(kUp_quick,"INSTANT RECOVERY",s.wtup_quick,"Ends the player crash on the next physics update. Overrides Aftertouch and can prevent Crashbreaker use."));
+        u.rows.push_back(section(167,"RIVALS   /   NEXT EVENT"));
+        u.rows.push_back(choice(kUp_catchup,"RUBBER-BANDING",tune03,s.wtup_catchup,"Scales the extra speed from catch-up only."));
+        u.rows.push_back(choice(kUp_aggro,"AGGRESSION GAIN",tune03,s.wtup_aggro,"Changes the rate at which AI aggression grows."));
+        u.rows.push_back(choice(kUp_pace,"AI DIFFICULTY",{"Game","90%","95%","105%","110%"},s.wtup_pace,"Changes AI speed matching targets. Does not change medal thresholds."));
+        u.rows.push_back(choice(kUp_grid,"RIVAL LIMIT",{"Game","1","2","3","4","5"},s.wtup_grid,"Race only. Caps the existing field without adding cars."));
+        u.rows.push_back(section(168,"PRESETS   /   LOCAL"));
+        const bool saved03=s.wtup_slot?s.b_stored:s.a_stored;
+        u.rows.push_back(choice(kUp_slot,"SLOT",{"A","B"},s.wtup_slot,saved03?"Stored gameplay settings available.":"Empty slot."));
+        u.rows.push_back(toggle(kUp_save,"SAVE TO SLOT",false,"Change once to overwrite this slot with current gameplay settings."));
+        if(saved03) u.rows.push_back(toggle(kUp_load,"LOAD SLOT",false,"Change once to restore gameplay options. Progress permission and HUD stay as set."));
+        u.rows.push_back(toggle(kUp_reset,"RESET GAMEPLAY",false,"Change once to restore gameplay defaults. Both saved slots are kept."));
+        u.rows.push_back(toggle(kUp_import,"PNACH DATA",s.wtup_import,"Read bin/WorldTour.pnach on next launch. Overrides gravity and Road Rage seconds."));
         bool hud = false;
         for (const auto& item : env.mod_rows) {
             if (item.kind == RowKind::kSection) hud = item.label == "B3WT-HUD";
@@ -1306,14 +1328,14 @@ Content build_content(const Settings& s, const Env& env) {
                     tab.rows.erase(tab.rows.begin()+j);
         }
         // Keep the selector in focus while changing categories. Filter presentation only.
-        std::vector<std::string> cats={"All","World Tour","Road Rage","Boost","Traffic","Display"};
+        std::vector<std::string> cats={"All","World Tour","Road Rage","Boost","Traffic","Display","Crash physics","Rivals","Presets"};
         if (std::any_of(u.rows.begin(),u.rows.end(),[](const Row& x){return x.id==kSection+165;})) cats.push_back("HUD");
         const auto cat=std::size_t(s.wtup_category)<cats.size() ? s.wtup_category : 0;
         if (cat) {
             std::vector<Row> filtered;
             bool keep=false;
             for(auto& item:u.rows) {
-                if(item.kind==RowKind::kSection) keep=item.id==kSection+159u+unsigned(cat);
+                if(item.kind==RowKind::kSection) keep=item.id==kSection+159u+unsigned(cat==9?6:cat>=6?cat+1:cat);
                 if(keep) filtered.push_back(std::move(item));
             }
             u.rows.swap(filtered);
@@ -1795,7 +1817,184 @@ bool language_edit(Settings& s, const Env& env, const Edit& e) {
 
 bool apply_edit(Settings& s, const Edit& e) {
     switch (e.id) {
-    case kUp_category: s.wtup_category = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_hold: s.wtup_hold = int(std::min<std::size_t>(e.value,1)); return true;
+    case kUp_quick: s.wtup_quick = int(std::min<std::size_t>(e.value,1)); return true;
+    case kUp_steer: s.wtup_steer = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_impact: s.wtup_impact = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_blast: s.wtup_blast = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_catchup: s.wtup_catchup = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_aggro: s.wtup_aggro = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_pace: s.wtup_pace = int(std::min<std::size_t>(e.value,4)); return true;
+    case kUp_grid: s.wtup_grid = int(std::min<std::size_t>(e.value,5)); return true;
+    case kUp_seconds: s.wtup_seconds = int(std::min<std::size_t>(e.value,1800)); return true;
+    case kUp_import: s.wtup_import = int(std::min<std::size_t>(e.value,1)); return true;
+    case kUp_longlaps: s.wtup_longlaps = int(std::min<std::size_t>(e.value,3)); return true;
+    case kUp_slot: s.wtup_slot = int(std::min<std::size_t>(e.value,1)); return true;
+    case kUp_save:
+        if (!e.value) return true;
+        if (s.wtup_slot==0) {
+            s.a_stored=1;
+            s.a_wtup_gravity=s.wtup_gravity;
+            s.a_wtup_laps=s.wtup_laps;
+            s.a_wtup_enable=s.wtup_enable;
+            s.a_wtup_lift=s.wtup_lift;
+            s.a_wtup_crash=s.wtup_crash;
+            s.a_wtup_breaker=s.wtup_breaker;
+            s.a_wtup_hits=s.wtup_hits;
+            s.a_wtup_damage_off=s.wtup_damage_off;
+            s.a_wtup_timer=s.wtup_timer;
+            s.a_wtup_infinite=s.wtup_infinite;
+            s.a_wtup_drain=s.wtup_drain;
+            s.a_wtup_earn=s.wtup_earn;
+            s.a_wtup_deform=s.wtup_deform;
+            s.a_wtup_reach=s.wtup_reach;
+            s.a_wtup_hold=s.wtup_hold;
+            s.a_wtup_quick=s.wtup_quick;
+            s.a_wtup_steer=s.wtup_steer;
+            s.a_wtup_impact=s.wtup_impact;
+            s.a_wtup_blast=s.wtup_blast;
+            s.a_wtup_catchup=s.wtup_catchup;
+            s.a_wtup_aggro=s.wtup_aggro;
+            s.a_wtup_pace=s.wtup_pace;
+            s.a_wtup_grid=s.wtup_grid;
+            s.a_wtup_seconds=s.wtup_seconds;
+            s.a_wtup_import=s.wtup_import;
+            s.a_wtup_longlaps=s.wtup_longlaps;
+            s.a_world_tour_traffic=s.world_tour_traffic;
+            s.a_world_tour_traffic_check=s.world_tour_traffic_check;
+            s.a_crash_camera=s.crash_camera;
+        } else {
+            s.b_stored=1;
+            s.b_wtup_gravity=s.wtup_gravity;
+            s.b_wtup_laps=s.wtup_laps;
+            s.b_wtup_enable=s.wtup_enable;
+            s.b_wtup_lift=s.wtup_lift;
+            s.b_wtup_crash=s.wtup_crash;
+            s.b_wtup_breaker=s.wtup_breaker;
+            s.b_wtup_hits=s.wtup_hits;
+            s.b_wtup_damage_off=s.wtup_damage_off;
+            s.b_wtup_timer=s.wtup_timer;
+            s.b_wtup_infinite=s.wtup_infinite;
+            s.b_wtup_drain=s.wtup_drain;
+            s.b_wtup_earn=s.wtup_earn;
+            s.b_wtup_deform=s.wtup_deform;
+            s.b_wtup_reach=s.wtup_reach;
+            s.b_wtup_hold=s.wtup_hold;
+            s.b_wtup_quick=s.wtup_quick;
+            s.b_wtup_steer=s.wtup_steer;
+            s.b_wtup_impact=s.wtup_impact;
+            s.b_wtup_blast=s.wtup_blast;
+            s.b_wtup_catchup=s.wtup_catchup;
+            s.b_wtup_aggro=s.wtup_aggro;
+            s.b_wtup_pace=s.wtup_pace;
+            s.b_wtup_grid=s.wtup_grid;
+            s.b_wtup_seconds=s.wtup_seconds;
+            s.b_wtup_import=s.wtup_import;
+            s.b_wtup_longlaps=s.wtup_longlaps;
+            s.b_world_tour_traffic=s.world_tour_traffic;
+            s.b_world_tour_traffic_check=s.world_tour_traffic_check;
+            s.b_crash_camera=s.crash_camera;
+        }
+        return true;
+    case kUp_load:
+        if (!e.value) return true;
+        if (s.wtup_slot==0 && s.a_stored) {
+            s.wtup_gravity=s.a_wtup_gravity;
+            s.wtup_laps=s.a_wtup_laps;
+            s.wtup_enable=s.a_wtup_enable;
+            s.wtup_lift=s.a_wtup_lift;
+            s.wtup_crash=s.a_wtup_crash;
+            s.wtup_breaker=s.a_wtup_breaker;
+            s.wtup_hits=s.a_wtup_hits;
+            s.wtup_damage_off=s.a_wtup_damage_off;
+            s.wtup_timer=s.a_wtup_timer;
+            s.wtup_infinite=s.a_wtup_infinite;
+            s.wtup_drain=s.a_wtup_drain;
+            s.wtup_earn=s.a_wtup_earn;
+            s.wtup_deform=s.a_wtup_deform;
+            s.wtup_reach=s.a_wtup_reach;
+            s.wtup_hold=s.a_wtup_hold;
+            s.wtup_quick=s.a_wtup_quick;
+            s.wtup_steer=s.a_wtup_steer;
+            s.wtup_impact=s.a_wtup_impact;
+            s.wtup_blast=s.a_wtup_blast;
+            s.wtup_catchup=s.a_wtup_catchup;
+            s.wtup_aggro=s.a_wtup_aggro;
+            s.wtup_pace=s.a_wtup_pace;
+            s.wtup_grid=s.a_wtup_grid;
+            s.wtup_seconds=s.a_wtup_seconds;
+            s.wtup_import=s.a_wtup_import;
+            s.wtup_longlaps=s.a_wtup_longlaps;
+            s.world_tour_traffic=s.a_world_tour_traffic;
+            s.world_tour_traffic_check=s.a_world_tour_traffic_check;
+            s.crash_camera=s.a_crash_camera;
+        } else if (s.wtup_slot==1 && s.b_stored) {
+            s.wtup_gravity=s.b_wtup_gravity;
+            s.wtup_laps=s.b_wtup_laps;
+            s.wtup_enable=s.b_wtup_enable;
+            s.wtup_lift=s.b_wtup_lift;
+            s.wtup_crash=s.b_wtup_crash;
+            s.wtup_breaker=s.b_wtup_breaker;
+            s.wtup_hits=s.b_wtup_hits;
+            s.wtup_damage_off=s.b_wtup_damage_off;
+            s.wtup_timer=s.b_wtup_timer;
+            s.wtup_infinite=s.b_wtup_infinite;
+            s.wtup_drain=s.b_wtup_drain;
+            s.wtup_earn=s.b_wtup_earn;
+            s.wtup_deform=s.b_wtup_deform;
+            s.wtup_reach=s.b_wtup_reach;
+            s.wtup_hold=s.b_wtup_hold;
+            s.wtup_quick=s.b_wtup_quick;
+            s.wtup_steer=s.b_wtup_steer;
+            s.wtup_impact=s.b_wtup_impact;
+            s.wtup_blast=s.b_wtup_blast;
+            s.wtup_catchup=s.b_wtup_catchup;
+            s.wtup_aggro=s.b_wtup_aggro;
+            s.wtup_pace=s.b_wtup_pace;
+            s.wtup_grid=s.b_wtup_grid;
+            s.wtup_seconds=s.b_wtup_seconds;
+            s.wtup_import=s.b_wtup_import;
+            s.wtup_longlaps=s.b_wtup_longlaps;
+            s.world_tour_traffic=s.b_world_tour_traffic;
+            s.world_tour_traffic_check=s.b_world_tour_traffic_check;
+            s.crash_camera=s.b_crash_camera;
+        }
+        return true;
+    case kUp_reset:
+        if(e.value) {
+            const Settings stock{};
+            s.wtup_gravity=stock.wtup_gravity;
+            s.wtup_laps=stock.wtup_laps;
+            s.wtup_enable=stock.wtup_enable;
+            s.wtup_lift=stock.wtup_lift;
+            s.wtup_crash=stock.wtup_crash;
+            s.wtup_breaker=stock.wtup_breaker;
+            s.wtup_hits=stock.wtup_hits;
+            s.wtup_damage_off=stock.wtup_damage_off;
+            s.wtup_timer=stock.wtup_timer;
+            s.wtup_infinite=stock.wtup_infinite;
+            s.wtup_drain=stock.wtup_drain;
+            s.wtup_earn=stock.wtup_earn;
+            s.wtup_deform=stock.wtup_deform;
+            s.wtup_reach=stock.wtup_reach;
+            s.wtup_hold=stock.wtup_hold;
+            s.wtup_quick=stock.wtup_quick;
+            s.wtup_steer=stock.wtup_steer;
+            s.wtup_impact=stock.wtup_impact;
+            s.wtup_blast=stock.wtup_blast;
+            s.wtup_catchup=stock.wtup_catchup;
+            s.wtup_aggro=stock.wtup_aggro;
+            s.wtup_pace=stock.wtup_pace;
+            s.wtup_grid=stock.wtup_grid;
+            s.wtup_seconds=stock.wtup_seconds;
+            s.wtup_import=stock.wtup_import;
+            s.wtup_longlaps=stock.wtup_longlaps;
+            s.world_tour_traffic=stock.world_tour_traffic;
+            s.world_tour_traffic_check=stock.world_tour_traffic_check;
+            s.crash_camera=stock.crash_camera;
+        }
+        return true;
+    case kUp_category: s.wtup_category = int(std::min<std::size_t>(e.value,9)); return true;
     case kUp_laps: s.wtup_laps = int(std::min<std::size_t>(e.value,5)); return true;
     case kUp_gravity: s.wtup_gravity = int(std::min<std::size_t>(e.value,3)); return true;
     case kUp_enable: s.wtup_enable = int(std::min<std::size_t>(e.value, 1)); return true;

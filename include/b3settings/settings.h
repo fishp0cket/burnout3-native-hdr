@@ -455,6 +455,79 @@ struct Settings {
     int scene_depth = -1;
 
     int wtup_category = 0, wtup_gravity = 2, wtup_laps = 0;
+    int wtup_hold = 0;
+    int wtup_quick = 0;
+    int wtup_steer = 0;
+    int wtup_impact = 0;
+    int wtup_blast = 0;
+    int wtup_catchup = 0;
+    int wtup_aggro = 0;
+    int wtup_pace = 0;
+    int wtup_grid = 0;
+    int wtup_seconds = 0;
+    int wtup_import = 0;
+    int wtup_longlaps = 0;
+    int wtup_slot = 0;
+    int a_stored = 0;
+    int a_wtup_gravity = 0;
+    int a_wtup_laps = 0;
+    int a_wtup_enable = 0;
+    int a_wtup_lift = 0;
+    int a_wtup_crash = 0;
+    int a_wtup_breaker = 0;
+    int a_wtup_hits = 0;
+    int a_wtup_damage_off = 0;
+    int a_wtup_timer = 0;
+    int a_wtup_infinite = 0;
+    int a_wtup_drain = 0;
+    int a_wtup_earn = 0;
+    int a_wtup_deform = 0;
+    int a_wtup_reach = 0;
+    int a_wtup_hold = 0;
+    int a_wtup_quick = 0;
+    int a_wtup_steer = 0;
+    int a_wtup_impact = 0;
+    int a_wtup_blast = 0;
+    int a_wtup_catchup = 0;
+    int a_wtup_aggro = 0;
+    int a_wtup_pace = 0;
+    int a_wtup_grid = 0;
+    int a_wtup_seconds = 0;
+    int a_wtup_import = 0;
+    int a_wtup_longlaps = 0;
+    int a_world_tour_traffic = 0;
+    int a_world_tour_traffic_check = 0;
+    int a_crash_camera = 0;
+    int b_stored = 0;
+    int b_wtup_gravity = 0;
+    int b_wtup_laps = 0;
+    int b_wtup_enable = 0;
+    int b_wtup_lift = 0;
+    int b_wtup_crash = 0;
+    int b_wtup_breaker = 0;
+    int b_wtup_hits = 0;
+    int b_wtup_damage_off = 0;
+    int b_wtup_timer = 0;
+    int b_wtup_infinite = 0;
+    int b_wtup_drain = 0;
+    int b_wtup_earn = 0;
+    int b_wtup_deform = 0;
+    int b_wtup_reach = 0;
+    int b_wtup_hold = 0;
+    int b_wtup_quick = 0;
+    int b_wtup_steer = 0;
+    int b_wtup_impact = 0;
+    int b_wtup_blast = 0;
+    int b_wtup_catchup = 0;
+    int b_wtup_aggro = 0;
+    int b_wtup_pace = 0;
+    int b_wtup_grid = 0;
+    int b_wtup_seconds = 0;
+    int b_wtup_import = 0;
+    int b_wtup_longlaps = 0;
+    int b_world_tour_traffic = 0;
+    int b_world_tour_traffic_check = 0;
+    int b_crash_camera = 0;
     int wtup_enable = 0;
     int wtup_lift = 0;
     int wtup_crash = 0;
@@ -480,6 +553,14 @@ inline unsigned tour_upgrades(const Settings& s) {
         (unsigned(s.wtup_breaker)<<9) | (unsigned(s.wtup_hits)<<11) |
         (unsigned(s.wtup_damage_off)<<13) | (unsigned(s.wtup_timer)<<14) |
         (pack<<17);
+}
+inline unsigned long long tour03(const Settings& s) {
+    if (!s.wtup_enable) return 0;
+    using Word = unsigned long long;
+    return Word(s.wtup_hold) | Word(s.wtup_quick)<<1 | Word(s.wtup_steer)<<2 |
+        Word(s.wtup_impact)<<5 | Word(s.wtup_blast)<<8 | Word(s.wtup_catchup)<<11 |
+        Word(s.wtup_aggro)<<14 | Word(s.wtup_pace)<<17 | Word(s.wtup_grid)<<20 |
+        Word(s.wtup_seconds)<<23 | Word(s.wtup_import)<<40 | Word(s.wtup_longlaps)<<44;
 }
 Settings with_preset(Settings s, Preset p);
 // effects2: the levels (Settings::sparks, popcorn): the name of one, the share of the particles it draws (0, 25, 50, 100 %)

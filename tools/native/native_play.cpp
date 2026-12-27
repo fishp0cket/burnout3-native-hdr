@@ -159,6 +159,7 @@ inline bool race_weather_row_wanted() {
 #include "race_options.h"   // raceopts: TRAFFIC / LAPS / RIVALS rows on SELECT OPTIONS
 #include "traffic_check.h"   // trafficcheck: TRAFFIC CHECKING (PC SETTINGS > GAME > GAMEPLAY)
 #include "gearbox.h"      // gearbox: TRANSMISSION Manual, the game's own manual gearbox
+#include "tour_pnach.h"
 #include "game_mods.h"      // options3: settings that change what the game does (DEFORMATION)
 #include "heavy_race.h"   // heavyseries: HEAVYWEIGHTS on SELECT CAR for Single Event races
 #include "title_fast.h"   // titlefast: the title's PRESS START prompt and Start without the game's two-second wait
@@ -566,6 +567,7 @@ struct LiveSettings {
     bool on = false;
     int date = 0, music_mode = 0;
     bool photo_row = false;   // photorow1: the pause menu's PHOTO MODE row (a recording without the entry: none, as before)
+    b3tour::Word tour03 = 0;
     std::uint32_t game_mods = 0;   // options3 (game_mods.h): the mask (a recording without the entry: none)
     int units = 0;   // units1: SPEED UNITS (tools/native/speed_units.h)
     int boot_to = 0;   // gamemods1: START AT (tools/native/boot_boost.h; a recording without it: the game's start)
@@ -625,6 +627,8 @@ bool car_stats_on() { return g_live.on ? g_live.car_stats : g_car_stats && g_car
 bool turn_signals_on() { return g_live.on ? g_live.turn_signals : g_turn_signals && g_turn_signals() != 0; }
 bool road_rage_parts_on() { return g_live.on ? g_live.road_rage_parts : g_road_rage_parts && g_road_rage_parts() != 0; }
 int (*g_photo_row)() = nullptr;   // photorow1: b3r_photo_row
+unsigned long long (*g_tour03)() = nullptr;
+b3tour::Word tour03_wanted() { return g_tour03 ? b3tour::resolve(g_tour03()) : 0; }
 int (*g_game_mods)() = nullptr;   // options3: b3r_game_mods
 std::uint32_t game_mods_wanted() { return g_game_mods ? std::uint32_t(g_game_mods()) : 0u; }
 // B3_PHOTO_ROW=0|1 overrides PC SETTINGS > GAME > INTERFACE > PHOTO MODE IN PAUSE MENU (the golden runs set 0: the game's own menu);
@@ -1600,6 +1604,7 @@ int main(int argc, char** argv) {
         g_settings_back = reinterpret_cast<int (*)()>(sym("b3r_settings_back"));   // settingsback (an older b3render: none)
         r.game_mods = reinterpret_cast<int (*)()>(sym("b3r_game_mods"));   // options3
         g_game_mods = r.game_mods;
+        g_tour03 = reinterpret_cast<unsigned long long (*)()>(sym("b3r_tour03"));
         r.date_format = reinterpret_cast<int (*)()>(sym("b3r_date_format"));   // mac5
         r.speed_units = reinterpret_cast<int (*)()>(sym("b3r_speed_units"));   // units1
         r.boot_to = reinterpret_cast<int (*)()>(sym("b3r_boot_to"));   // gamemods1
@@ -1912,6 +1917,7 @@ int main(int argc, char** argv) {
             }
         }
         std::unique_ptr<b3native::GameOptions> game_options = std::make_unique<b3native::GameOptions>();   // gameopts
+        game_options->advanced=[] { return g_live.on ? g_live.tour03 : tour03_wanted(); };
         game_options->set_tour_query([] { return g_live.on ? g_live.game_mods : game_mods_wanted(); });
         game_options->set_query([] { return g_live.on ? g_live.game_options : game_options_wanted(); });
         if (!game_options->install(hooks)) game_options.reset();
@@ -2175,6 +2181,7 @@ int main(int argc, char** argv) {
         std::unique_ptr<b3native::TuningConsole> tuning;   // tune4 (installed below, before the table is sealed)
         bool units_recorded = false;   // units1: a "speed_units" entry is in the recording
         bool limits_recorded = false;  // gamemods1: "idle_pause" / "long_event_end" entries are in the recording
+        b3tour::Word previous03=0;
         bool game_mods_recorded = false;   // options3: a "game_mods" entry is in the recording
         bool takedown_pitch_recorded = false;   // hudmods: a "takedown_pitch" entry is in the recording
         bool music_volume_recorded = false;   // musicvol1: a "music_volume" entry is in the recording
@@ -2212,6 +2219,11 @@ int main(int argc, char** argv) {
             rrec->setting(v, "date_format", std::to_string(g_live.date));
             g_live.photo_row = photo_row_wanted();   // photorow1: the row changes the menu's navigation
             rrec->setting(v, "photo_row", g_live.photo_row ? "1" : "0");
+            g_live.tour03=tour03_wanted();
+            if(g_live.tour03!=previous03) {
+                previous03=g_live.tour03;
+                rrec->setting(v,"tour03",std::to_string(previous03));
+            }
             g_live.game_mods = game_mods_wanted();   // options3: kept from the first VBlank it is not 0 (as speed units)
             if (g_live.game_mods != 0 || game_mods_recorded) {
                 rrec->setting(v, "game_mods", std::to_string(g_live.game_mods));
@@ -2353,6 +2365,7 @@ int main(int argc, char** argv) {
                 }
                 else if (op->key == "photo_row") g_live.photo_row = op->value == "1";   // photorow1
                 else if (op->key == "traffic_check") g_live.traffic_check = b3native::traffic_check_entry(op->value.c_str());   // trafficcheck
+                else if (op->key == "tour03") g_live.tour03=std::strtoull(op->value.c_str(),nullptr,10);
                 else if (op->key == "game_mods") g_live.game_mods = std::uint32_t(std::strtoul(op->value.c_str(), nullptr, 10));   // options3
                 else if (op->key == "game_options") g_live.game_options = b3native::game_options_entry(op->value.c_str());   // gameopts
                 else if (op->key == "party_moon") g_live.party_moon = op->value == "1";   // party1

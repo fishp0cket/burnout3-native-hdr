@@ -67,6 +67,9 @@ mkdir -p "$S" "$OUT/obj"
 # VU0_INTERP stays 0 here; the bundle's gen/native holds it)
 # 1.3.1: by content (wincc_stage): an unchanged file keeps its time in the stage
 staged=$(wincc_stage "$PORT" "$S" include src tests tools/native $GEN_DIRS sdk/include)   # sdk2b: the mod API header
+if [ "$NATIVE_FROM" = bundle ]; then
+    python3 -I "$PORT/tools/upgrades/stage.py" "$S/$UNITS" "$PORT/$UNITS"
+fi
 echo "build_win: $staged files staged (new or changed)" >&2
 mkdir -p "$S/build"   # version_info.cpp (a bundle build stages nothing else under build/)
 # test builds: the version stamp (include/b3report/version.h), a generated source rewritten only when it changes
@@ -118,7 +121,7 @@ except (OSError, ValueError):
 mt = {}
 def mtime(rel):   # a dependency's time in the stage (its paths are relative to it, or C:/... ones); missing: newer than anything
     r = rec.get(os.path.normpath(rel))
-    if r:
+    if r and not rel.startswith("gen/native/units/"):
         return r[1]
     if rel not in mt:
         try:

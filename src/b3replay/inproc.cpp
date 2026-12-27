@@ -327,6 +327,7 @@ B3R_EXPORT void b3r_set_paused(int on) { b3replay::PhotoMode::instance().set_gam
 // (1, default: the row is there), and the row's Confirm: photo mode on as with P (1: entered)
 // options3 (tools/native/game_mods.h): the rows that change what the game does on screen, as a mask (bit 0 CRASH CAMERA
 // Off); $B3_CRASH_CAMERA=0|1 wins (tests)
+B3R_EXPORT unsigned long long b3r_tour03() { return b3settings::tour03(settings_now()); }
 B3R_EXPORT int b3r_game_mods() {
     const auto& s = settings_now();   // (bit 0 not used: CRASH CAMERA is drawn only, crashhold.h)
     int deform = std::clamp(s.deformation, 0, 4);   // options3: DEFORMATION (bits 1-3; tools/native/game_mods.h)

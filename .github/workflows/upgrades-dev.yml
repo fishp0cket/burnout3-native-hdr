@@ -21,6 +21,11 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tools/upgrades/check.sh
+      - name: Verify gameplay edits on the bundled native units
+        run: |
+          mkdir -p "$RUNNER_TEMP/tour"
+          python3 -I tools/upgrades/stage.py "$RUNNER_TEMP/tour" gen/native/units
+          g++ -std=c++20 -Iinclude -Iinclude/gtmath -Igen/native/include -DB3_PS2_FLOAT=1 -DB3_BOUNCE_CANARY=1 -fno-access-control -fpermissive -w -fsyntax-only "$RUNNER_TEMP"/tour/*.cpp
   build:
     needs: checks
     if: github.repository == 'fishp0cket/burnout3-native-hdr'
@@ -140,7 +145,7 @@ jobs:
           $file = (Resolve-Path build-win/upgrades/bin/b3render.dll).Path
           $module = [System.Runtime.InteropServices.NativeLibrary]::Load($file)
           try {
-            foreach ($symbol in 'b3r_open','b3r_open_main','b3r_run_main','b3r_submit','b3r_close') {
+            foreach ($symbol in 'b3r_open','b3r_open_main','b3r_run_main','b3r_submit','b3r_close','b3r_tour03') {
               [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($module, $symbol)
               Write-Host "Found $symbol"
             }
@@ -150,7 +155,7 @@ jobs:
       - name: Upload portable Windows test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: B3-Upgrades-Win64-${{ github.run_number }}
+          name: B3-Upgrades-03-Win64-${{ github.run_number }}
           path: build-win/upgrades/
           if-no-files-found: error
           retention-days: 14

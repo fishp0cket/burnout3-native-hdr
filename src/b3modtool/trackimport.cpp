@@ -8,6 +8,7 @@
 //   track_import_meshes                   the new meshes over the files: packets in place, or moved when they grow
 //   track_model_read                      a .gltf / .glb (the export, or a modelling tool's save of it) -> meshes
 //   track_import                          the two together, checked against the export's sidecar
+#include "b3track_trial.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -832,10 +833,11 @@ bool track_import_meshes(const Buf& st, const Buf& sm, const std::vector<TrackIm
             r.b.assign(sm.begin() + std::ptrdiff_t(B.at), sm.begin() + std::ptrdiff_t(B.at + B.size));
             r.base = B.at;
             r.used = B.used - B.at;
-            r.limit = (k & 1) ? kTrackLodSlot : kTrackHighSlot;
+            r.limit = (k & 1) ? kTrackLodSlot : (b3track_trial::enabled() ? b3track_trial::slot : kTrackHighSlot);
             R.push_back(std::move(r));
         }
     }
+    bool forced = false;
     auto region_of = [&](const TrackSite& s) -> std::size_t { return s.in_static ? 0 : 1 + 2 * std::size_t(s.unit) + (s.kind == TrackSite::kLod ? 1 : 0); };
     struct Pend { Job* job; int part; std::size_t region, min_at; };
     std::vector<Pend> pend;
@@ -856,6 +858,14 @@ bool track_import_meshes(const Buf& st, const Buf& sm, const std::vector<TrackIm
         // how it came out: the file's strips with new fields, or new strips
         (j.nm.batches == j.om.batches && j.nm.tri == j.om.tri ? rep.edited : rep.restripped) += 1;
         std::size_t min_at = 0;
+        // Force one re-triangulated packet past the old end, even on a sparse route.
+        const char* probe = std::getenv("B3_TRACK_FORCE_PACKET");
+        const bool move = !forced && b3track_trial::enabled() && probe && std::strcmp(probe, "1") == 0 &&
+                          s0.kind == TrackSite::kHigh && j.nm.tri != j.om.tri && !j.pk[0].empty();
+        if (move) {
+            forced = true;
+            min_at = kTrackHighSlot;
+        }
         for (std::size_t si : j.sites) min_at = std::max(min_at, tf.sites[si].ref_at - rg.base + 1);
         for (int part = 0; part < 2; ++part) {
             const std::size_t at = part ? s0.chain2 : s0.chain1;
@@ -863,7 +873,7 @@ bool track_import_meshes(const Buf& st, const Buf& sm, const std::vector<TrackIm
             const bool owned = at && refs[{s0.in_static, at}] == j.sites.size();
             if (at && owned) {
                 const std::size_t a = at - rg.base, e = chain_end(f, at) - rg.base;
-                if (!nb.empty() && nb.size() <= e - a) {
+                if (!move && !nb.empty() && nb.size() <= e - a) {
                     std::copy(nb.begin(), nb.end(), rg.b.begin() + std::ptrdiff_t(a));
                     std::fill(rg.b.begin() + std::ptrdiff_t(a + nb.size()), rg.b.begin() + std::ptrdiff_t(e), 0);
                     if (a + nb.size() < e) rg.holes.push_back({a + nb.size(), e});
@@ -932,6 +942,9 @@ bool track_import_meshes(const Buf& st, const Buf& sm, const std::vector<TrackIm
             }
             rg.used = place + sz;
         }
+        if (b3track_trial::enabled() && place >= kTrackHighSlot && tf.sites[p.job->sites.front()].kind == TrackSite::kHigh)
+            std::fprintf(stderr, "[Track640] unit=%d offset=%zu packet=%zu block=%zu\n",
+                         tf.sites[p.job->sites.front()].unit, place, sz, rg.b.size());
         std::copy(nb.begin(), nb.end(), rg.b.begin() + std::ptrdiff_t(place));
         for (std::size_t si : p.job->sites) {
             const TrackSite& s = tf.sites[si];

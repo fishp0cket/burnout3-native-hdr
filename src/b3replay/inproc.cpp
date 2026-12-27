@@ -331,7 +331,7 @@ B3R_EXPORT int b3r_game_mods() {
     const auto& s = settings_now();   // (bit 0 not used: CRASH CAMERA is drawn only, crashhold.h)
     int deform = std::clamp(s.deformation, 0, 4);   // options3: DEFORMATION (bits 1-3; tools/native/game_mods.h)
     if (const char* e = std::getenv("B3_DEFORMATION"); e && e[0] >= '0' && e[0] <= '4' && !e[1]) deform = e[0] - '0';
-    return deform << 1;
+    return (deform << 1) | int(b3settings::tour_upgrades(s));
 }
 B3R_EXPORT int b3r_photo_row() { return settings_now().photo_row ? 1 : 0; }
 // settingsback (tools/native/settings_back.h): SETTINGS BACK BUTTON, 1 Keep changes, 0 Cancel (the game's)

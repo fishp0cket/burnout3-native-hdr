@@ -83,9 +83,15 @@ private:
         return (cur == kGoOnePlayerStage || cur == kGoTwoPlayerStage) &&
                game_options_stage(cur, b3host::load<std::uint32_t>(cur + 0x1B8u) & 0x01FFFFFFu);
     }
+    static bool in_tour() {
+        const auto cur=b3host::load<unsigned>(kGoCurrentMode)&0x01ffffffu;
+        return cur==kGoOnePlayerStage && tour_stage(cur,b3host::load<unsigned>(cur+0x1B8)&0x01ffffffu,
+            b3host::load<int>(kGoMenuChoices+4),b3host::load<int>(kGoMenuChoices+8));
+    }
+    bool tour_deform_ = false;
     // the latch, cleared when its stage is gone
     std::uint32_t deformation_now() {
-        if (race_deform_ != 0 && !in_stage()) {
+        if (race_deform_ != 0 && !(tour_deform_ ? in_tour() : in_stage())) {
             race_deform_ = 0;
             std::printf("game_mods: the stage released: DEFORMATION back to the game's\n");
             std::fflush(stdout);
@@ -96,7 +102,8 @@ private:
     static void race_reset(const b3host::CallArgs& a, b3host::CallResult& r) {
         GameMods* p = instance();
         p->race_reset_(a, r);
-        const std::uint32_t d = in_stage() ? (p->mask() & kDeformMask) >> kDeformShift : 0u;
+        p->tour_deform_=in_tour();
+        const std::uint32_t d = p->tour_deform_ ? tour_deform(p->mask()) : in_stage() ? (p->mask() & kDeformMask) >> kDeformShift : 0u;
         p->race_deform_ = d <= 4 ? d : 0;
         if (p->race_deform_ != 0) {
             std::printf("game_mods: a race with DEFORMATION x%.2f (its records kept apart unless EXTRAS COUNT FOR PROGRESS)\n", double(deform_scale(p->race_deform_)));

@@ -61,7 +61,9 @@ public:
     // native_play, per VBlank before the game's frame: the race's latched options word (game_options.h GameOptions::latched,
     // refreshed; the hooks use it for the VBlank) and the port actions' state (MOON JUMP held; CRASH / AI DRIVER presses on
     // this VBlank). Outside a race with the modes the presses are dropped: none waits for the next race.
-    void set_input(unsigned word, bool moon_held, int crash_presses, int ai_presses) {
+    void set_input(unsigned word, bool moon_held, int crash_presses, int ai_presses, float lift=-1.f, float gravity=1.f) {
+        gravity_=gravity;
+        lift_=lift;
         word_ = word;
         const unsigned w = word;
         moon_held_ = moon_held && party_moon(w);
@@ -90,6 +92,8 @@ private:
 
     Entry colliding_update_ = nullptr, driving_forces_ = nullptr, collide_wheels_ = nullptr, start_crashing_ = nullptr,
           player_frame_ = nullptr, induce_crash_ = nullptr, driving_controls_ = nullptr, calc_speed_ = nullptr;
+    float gravity_=1.f;
+    float lift_=-1.f;
     unsigned word_ = 0;
     bool moon_held_ = false, in_kamikaze_ = false;
     int crash_pending_ = 0, ai_pending_ = 0;
@@ -179,6 +183,16 @@ inline void PartyModes::driving_forces(const b3host::CallArgs& a, b3host::CallRe
     using namespace party_modes_detail;
     PartyModes* p = instance();
     const b3host::gaddr self = a.gpr[0].w[0] & 0x01FFFFFFu;
+    if(p->gravity_!=1.f && (b3host::load<unsigned>(self+kCar)&0x01ffffffu)==0x64D3B0u &&
+       !b3host::load<std::uint8_t>(self+kCrashing)) {
+        struct RestoreY {
+            float y=b3host::load<float>(kGravity+4);
+            ~RestoreY() { b3host::store<float>(kGravity+4,y); }
+        } guard;
+        b3host::store<float>(kGravity+4,guard.y*p->gravity_);
+        p->driving_forces_(a,r);
+        return;
+    }
     if (!party_crazy(p->word()) || b3host::load<std::int8_t>(self + kKind) != kKindAi) {
         p->driving_forces_(a, r);
         return;
@@ -255,7 +269,7 @@ inline void PartyModes::player_frame(const b3host::CallArgs& a, b3host::CallResu
     if (!car || b3host::load<std::int32_t>(car + kCarPlayer) != 0 || b3host::load<std::uint8_t>(self + kCrashing) != 0) return;
     const b3host::gaddr m = b3host::load<std::uint32_t>(self + kMatrix) & 0x01FFFFFFu;
     if (!m) return;
-    b3host::store<float>(m + 0x34u, b3host::load<float>(m + 0x34u) + party_moon_lift(moon));
+    b3host::store<float>(m + 0x34u, b3host::load<float>(m + 0x34u) + (p->lift_ < 0.f ? party_moon_lift(moon) : p->lift_));
     if (p->counts_.moon_frames++ == 0) {
         std::printf("party_modes: MOON JUMP: player 1's car lifted (matrix %08X)\n", m);
         std::fflush(stdout);

@@ -83,6 +83,9 @@ public:
     void set_query(std::function<unsigned()> f) { query_ = std::move(f); }
     // The latch from guest RAM (the current mode) and the query: native_play per VBlank, the hooks at each call.
     // True when the race's options changed.
+    void set_tour_query(std::function<unsigned()> f) { tour_query_=std::move(f); }
+    float gravity() const { return tour_gravity(tour_); }
+    float lift() const { return tour_ ? 0.25f*std::min(10u,tour_field(tour_,4,15)) : party_moon_lift(party_moon(latched())); }
     bool refresh();
     unsigned latched() const { return latch_.latched(); }
     // the options keeping this race's results apart (0: the game's own race); read only
@@ -118,6 +121,24 @@ private:
     Entry steering_ = nullptr, start_crashing_ = nullptr, crashing_controls_ = nullptr, records_ = nullptr, profile_counts_ = nullptr,
           blast_ = nullptr, prepare_crash_hud_ = nullptr, crash_style_ = nullptr;
     std::function<unsigned()> query_;
+    unsigned tour_ = 0, stage_id_ = 0;
+    std::function<unsigned()> tour_query_;
+    Entry laps_=nullptr;
+    static void laps(const b3host::CallArgs& a,b3host::CallResult& r) {
+        auto p=instance();
+        p->laps_(a,r);
+        p->refresh();
+        const auto n=tour_laps(p->tour_);
+        if(n && b3host::load<int>(kGoMenuChoices+8)==0 && r.v0.w[0]>=2 && r.v0.w[0]<=8) {
+            r.v0.w[0]=n;
+            r.v0.w[1]=0;
+        }
+    }
+    Entry burn_ = nullptr, earn_ = nullptr, health_ = nullptr, timer_ = nullptr;
+    static void burn(const b3host::CallArgs&, b3host::CallResult&);
+    static void earn(const b3host::CallArgs&, b3host::CallResult&);
+    static void health(const b3host::CallArgs&, b3host::CallResult&);
+    static void timer(const b3host::CallArgs&, b3host::CallResult&);
     GameOptionLatch latch_;
     Counts counts_;
 };
@@ -172,20 +193,83 @@ inline unsigned GameOptions::env_override() {
 
 inline bool GameOptions::refresh() {
     const std::uint32_t cur = b3host::load<std::uint32_t>(kGoCurrentMode) & 0x01FFFFFFu;
-    const bool stage = (cur == kGoOnePlayerStage || cur == kGoTwoPlayerStage) &&
-                       game_options_stage(cur, b3host::load<std::uint32_t>(cur + 0x1B8u) & 0x01FFFFFFu);
-    // (the query only when it is read: a race's first sight)
-    const unsigned wanted = stage && !latch_.in_stage() && query_ ? query_() : 0u;
-    return latch_.step(stage, wanted);
+    const bool player=cur==kGoOnePlayerStage || cur==kGoTwoPlayerStage;
+    const unsigned tag=player ? b3host::load<unsigned>(cur+0x1B8u)&0x01ffffffu : 0u;
+    const bool wt=tag==0x0051B928u && tour_stage(cur,tag,b3host::load<int>(kGoMenuChoices+4),b3host::load<int>(kGoMenuChoices+8));
+    const unsigned id=wt ? tag : game_options_stage(cur,tag) ? cur : 0;
+    if(id==stage_id_) return false;
+    const auto old=latched();
+    latch_.step(false,0);
+    stage_id_=id;
+    tour_=wt && tour_query_ ? tour_query_() & 0x7ffffff0u : 0u;
+    if(!tour_enabled(tour_)) tour_=0;
+    if(id) latch_.step(true,wt ? tour_party(tour_) : (query_ ? query_() : 0u));
+    return old!=latched();
 }
 
 inline unsigned GameOptions::record_bits() const {
-    return game_options_record_bits(latch_.latched(), b3host::load<std::int32_t>(kGoMenuChoices + 8u) == kGoCrashMode);
+    const int mode=b3host::load<int>(kGoMenuChoices+8);
+    return game_options_record_bits(latched(),mode==kGoCrashMode) |
+           (tour_changes(tour_,mode==2) ? unsigned(kGameOptParty) : 0u);
+}
+
+// Player 1 score at +10C0, CB3Burn at score +CC. Scope changes to the original call.
+inline void GameOptions::burn(const b3host::CallArgs& a,b3host::CallResult& r) {
+    auto p=instance();
+    const unsigned obj=a.gpr[0].w[0]&0x01ffffffu;
+    if(obj!=0x64E53Cu) return p->burn_(a,r);
+    p->refresh();
+    if(tour_infinite(p->tour_)) {
+        const auto flag=b3host::load<std::uint8_t>(obj+0x50);
+        b3host::store<std::uint8_t>(obj+0x50,1);
+        p->burn_(a,r);
+        b3host::store<std::uint8_t>(obj+0x50,flag);
+        return;
+    }
+    const float factor=tour_rate(p->tour_,18);
+    if(factor==1.f) return p->burn_(a,r);
+    const auto rate=b3host::load<float>(obj+0x40);
+    b3host::store<float>(obj+0x40,rate*factor);
+    p->burn_(a,r);
+    b3host::store<float>(obj+0x40,rate);
+}
+inline void GameOptions::earn(const b3host::CallArgs& a,b3host::CallResult& r) {
+    auto p=instance();
+    if((a.gpr[0].w[0]&0x01ffffffu)!=0x64E53Cu) return p->earn_(a,r);
+    p->refresh();
+    float factor=tour_rate(p->tour_,21);
+    if(factor==1.f || (tour_infinite(p->tour_))) return p->earn_(a,r);
+    auto b=a;
+    float x;
+    std::memcpy(&x,&b.fpr[0],4);
+    if(x>0) x*=factor;
+    std::memcpy(&b.fpr[0],&x,4);
+    p->earn_(b,r);
+}
+inline void GameOptions::health(const b3host::CallArgs& a,b3host::CallResult& r) {
+    auto p=instance();
+    p->refresh();
+    if((p->tour_ & (1u<<13)) && (a.gpr[0].w[0]&0x01ffffffu)==0x64E470u &&
+       b3host::load<int>(kGoMenuChoices+8)==2) { r={}; return; }
+    p->health_(a,r);
+}
+inline void GameOptions::timer(const b3host::CallArgs& a,b3host::CallResult& r) {
+    auto p=instance();
+    p->timer_(a,r);
+    p->refresh();
+    constexpr float times[]={0,60,90,120,180,240,300,-1};
+    const unsigned idx=tour_field(p->tour_,14);
+    if(idx && b3host::load<int>(kGoMenuChoices+8)==2) b3host::store<float>(0x64E740u,times[idx]);
 }
 
 inline bool GameOptions::install(HookTable& hooks) {
     using namespace game_options_detail;
-    const std::vector<Hook> set = {{kGetSteering, HookLayer::kPort, &steering, &steering_},
+    const std::vector<Hook> set = {{0x00134930u,HookLayer::kPort,&laps,&laps_},
+                                   {0x0014E3A0u,HookLayer::kPort,&burn,&burn_},
+                                   {0x0014E2D0u,HookLayer::kPort,&earn,&earn_},
+                                   {0x00156220u,HookLayer::kPort,&health,&health_},
+                                   {0x0038C3F0u,HookLayer::kPort,&timer,&timer_},
+                                   {kGetSteering, HookLayer::kPort, &steering, &steering_},
                                    {kStartCrashing, HookLayer::kPort, &start_crashing, &start_crashing_},
                                    {kCrashingControls, HookLayer::kPort, &crashing_controls, &crashing_controls_},
                                    {kRecords, HookLayer::kPort, &records, &records_},
@@ -310,6 +394,7 @@ inline void GameOptions::blast(const b3host::CallArgs& a, b3host::CallResult& r)
     if (own == 0 || body == 0 || b3host::load<std::int8_t>(veh + kPhysKind) == kPhysKindAi) { p->blast_(a, r); return; }
     const float bx = f32(body + kBodyPos), by = f32(body + kBodyPos + 4u), bz = f32(body + kBodyPos + 8u);
     float radius = p3 != 0 ? f32(kBlastRadiusP3) : b3host::call_guest<float>(kBlastRadius, b3host::load<std::uint64_t>(own + kCarBlastId));
+    radius *= tour_rate(p->tour_,27);
     static const float test_radius = [] { const char* e = std::getenv("B3NATIVE_CB_RADIUS"); return e && *e ? float(std::atof(e)) : 0.0f; }();
     if (test_radius > 0) radius = test_radius;   // tests only: the race cars' reach (the traffic's stays the game's)
     // the race cars: the game's six, eight with MORE RIVALS (cars 7-8 in the list's shadow, split_array.h)

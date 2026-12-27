@@ -1912,6 +1912,7 @@ int main(int argc, char** argv) {
             }
         }
         std::unique_ptr<b3native::GameOptions> game_options = std::make_unique<b3native::GameOptions>();   // gameopts
+        game_options->set_tour_query([] { return g_live.on ? g_live.game_mods : game_mods_wanted(); });
         game_options->set_query([] { return g_live.on ? g_live.game_options : game_options_wanted(); });
         if (!game_options->install(hooks)) game_options.reset();
         std::unique_ptr<b3native::PartyModes> party = std::make_unique<b3native::PartyModes>();   // party1 (party_modes.h)
@@ -3172,7 +3173,7 @@ int main(int argc, char** argv) {
                     if (crash || ai) rrec->event(v, "party_press", "c" + std::to_string(crash) + " a" + std::to_string(ai));
                 }
                 if (replay_view && replay_view->showing()) moon = false, crash = ai = 0;   // replayview: none while a replay plays
-                party->set_input(w, moon, crash, ai);
+                party->set_input(w, moon, crash, ai, game_options ? game_options->lift() : 0.f, game_options ? game_options->gravity() : 1.f);
                 if (replay_view && (moon || crash || ai)) replay_view->spoil("PARTY MODES' buttons were used (not in the game's recording)");   // replayview
             }
             if (traffic_cars) {   // party1: TUK-TUKS (PARTY MODES' word bit 6): every race car of a SINGLE EVENT race the

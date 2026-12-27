@@ -1,4 +1,5 @@
 // gameview_native.cpp -- the game view on the native backend (pic1; header gameview_native.h, docs/native-renderer.md §32).
+#include "b3track_trial.h"
 #include "gameview_native.h"
 #include "b3port/fileio.h"   // fsrobust
 #include "render_load.h"
@@ -40,6 +41,7 @@ b3gv::Memory arena() {
     b3gv::Memory m;
     m.ram = nb.ram().data();
     m.ram_size = std::uint32_t(nb.ram().size() < b3gv::kRamEnd ? nb.ram().size() : b3gv::kRamEnd);
+    if (b3track_trial::enabled() && nb.ram().size() >= b3track_trial::end) m.ram_size = b3track_trial::end;
     m.spr = nb.scratchpad().size() >= b3gv::kSprSize ? nb.scratchpad().data() : nullptr;
     return m;
 }

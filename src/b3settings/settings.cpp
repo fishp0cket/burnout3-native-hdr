@@ -198,6 +198,21 @@ const Key kKeys[] = {
     {"extra_traffic_series", &Settings::extra_traffic_series, nullptr, 0, 0},
     {"extra_car_viewer", &Settings::extra_car_viewer, nullptr, 0, 0},
     {"extra_world_tour_cars", &Settings::extra_world_tour_cars, nullptr, 0, 0},   // wtextra
+    {"wtup_category", nullptr, &Settings::wtup_category, 0, 6},
+    {"wtup_gravity", nullptr, &Settings::wtup_gravity, 0, 3},
+    {"wtup_laps", nullptr, &Settings::wtup_laps, 0, 5},
+    {"wtup_enable", nullptr, &Settings::wtup_enable, 0, 1},
+    {"wtup_lift", nullptr, &Settings::wtup_lift, 0, 10},
+    {"wtup_crash", nullptr, &Settings::wtup_crash, 0, 1},
+    {"wtup_breaker", nullptr, &Settings::wtup_breaker, 0, 2},
+    {"wtup_hits", nullptr, &Settings::wtup_hits, 0, 3},
+    {"wtup_damage_off", nullptr, &Settings::wtup_damage_off, 0, 1},
+    {"wtup_timer", nullptr, &Settings::wtup_timer, 0, 7},
+    {"wtup_infinite", nullptr, &Settings::wtup_infinite, 0, 1},
+    {"wtup_drain", nullptr, &Settings::wtup_drain, 0, 4},
+    {"wtup_earn", nullptr, &Settings::wtup_earn, 0, 4},
+    {"wtup_deform", nullptr, &Settings::wtup_deform, 0, 4},
+    {"wtup_reach", nullptr, &Settings::wtup_reach, 0, 4},
     {"extras_count", &Settings::extras_count, nullptr, 0, 0},   // extrascount
     {"world_tour_traffic", nullptr, &Settings::world_tour_traffic, 0, 5},          // wttraffic
     {"world_tour_traffic_check", nullptr, &Settings::world_tour_traffic_check, 0, 2},

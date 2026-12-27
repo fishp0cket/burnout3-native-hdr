@@ -454,10 +454,33 @@ struct Settings {
     // renderer's choice for its backend (off on every backend for now), 0 off, 1 on. $B3_SCENE_DEPTH wins
     int scene_depth = -1;
 
+    int wtup_category = 0, wtup_gravity = 2, wtup_laps = 0;
+    int wtup_enable = 0;
+    int wtup_lift = 0;
+    int wtup_crash = 0;
+    int wtup_breaker = 0;
+    int wtup_hits = 1;
+    int wtup_damage_off = 0;
+    int wtup_timer = 0;
+    int wtup_infinite = 0;
+    int wtup_drain = 2;
+    int wtup_earn = 2;
+    int wtup_deform = 2;
+    int wtup_reach = 2;
     bool operator==(const Settings&) const = default;
 };
 
 // The presets touch the quality and effects values only (not the window, frame rate, camera or interface).
+inline unsigned tour_upgrades(const Settings& s) {
+    if (!s.wtup_enable) return 0;
+    // 26 boost combinations, 5 deformation, 5 blast, 4 gravity and 6 lap values fit in 14 bits.
+    const unsigned boost=s.wtup_infinite ? 25u : unsigned(s.wtup_drain+5*s.wtup_earn);
+    const unsigned pack=1u+boost+26u*(s.wtup_deform+5u*(s.wtup_reach+5u*(s.wtup_gravity+4u*s.wtup_laps)));
+    return (unsigned(s.wtup_lift)<<4) | (unsigned(s.wtup_crash)<<8) |
+        (unsigned(s.wtup_breaker)<<9) | (unsigned(s.wtup_hits)<<11) |
+        (unsigned(s.wtup_damage_off)<<13) | (unsigned(s.wtup_timer)<<14) |
+        (pack<<17);
+}
 Settings with_preset(Settings s, Preset p);
 // effects2: the levels (Settings::sparks, popcorn): the name of one, the share of the particles it draws (0, 25, 50, 100 %)
 enum : int { kLevelOff = 0, kLevelLow = 1, kLevelMedium = 2, kLevelHigh = 3 };

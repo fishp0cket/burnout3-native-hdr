@@ -105,6 +105,7 @@
 // ABI (b3r_submit: a copy onto a lock-free list; never a wait), with B3PORT_RENDER_ARGS as its command line (b3replay's
 // live options). The records are the ones the file and the ring get; nothing else is read. b3scene_finish closes the
 // feed and waits (B3PORT_RENDER_WAIT_MS, default 120000) for the renderer to finish its shots and summaries.
+#include "b3track_trial.h"
 #include "b3live/ring.h"
 #include "b3gameview/gameview.h"
 #include "grab_block.h"
@@ -163,6 +164,7 @@ struct Scene {
     // inproc1: a const view of main RAM (checked by the adapter); null: the per-byte callback
     const std::uint8_t* ram = nullptr;
     std::uint32_t ram_size = 0;
+    std::uint32_t reported_unit[19]{}; // unit + 1 once per slot, for the trial log
     b3live::Mapping* live = nullptr;    // B3PORT_SCENE_LIVE: the live renderer's ring
     std::vector<std::uint8_t> key;      // keyframe body (live only)
     std::uint64_t live_dropped = 0;
@@ -369,6 +371,68 @@ void grab(std::uint32_t a, std::uint32_t n, const std::uint8_t* host = nullptr) 
         run_len += 16;
     }
     close();
+}
+
+// Report a fixed-up mesh reference across the stock boundary, not just a
+// large read. Never follow an unchecked guest pointer, even for diagnostics.
+void report_track_packet(Scene& s, std::uint32_t a, unsigned slot) {
+    const auto read32 = [&](unsigned off) {
+        std::uint32_t n;
+        std::memcpy(&n, s.ram + a + off, 4);
+        return n;
+    };
+    const auto unit = read32(4), size = read32(8);
+    if (size <= 0x28000u || size > b3track_trial::slot || unit >= 65536u) {
+        s.reported_unit[slot] = 0;
+        return;
+    }
+    if (s.reported_unit[slot] == unit + 1) return;
+    const auto table = read32(0x54) - a, count = read32(0x50) & 0xffffu;
+    if (table < 0x60u || table >= size || count > (size - table) / 64u) return;
+    for (unsigned i = 0; i < count; ++i) {
+        for (unsigned field : {0xCu, 0x1Cu}) {
+            const auto offset = read32(table + 64u * i + field) - a;
+            if (offset < 0x28000u || offset > size - 16u) continue;
+            std::fprintf(stderr, "[Track640] resident unit=%u offset=%u block=%u slot=%u\n", unit, offset, size, slot);
+            s.reported_unit[slot] = unit + 1;
+            return;
+        }
+    }
+}
+
+// Keep the 1.5.2 capture format and renderer. Only the snapshot uses the old
+// slot addresses as keys. Never write the aliases into the live simulation.
+// Capture both views together: their structures share a 16-byte record.
+void grab_tracks(std::uint32_t start, unsigned views) {
+    Scene& s = scene();
+    const auto lo = start & ~15u;
+    const auto bytes = ((start + views * 0x1CCu + 15u) & ~15u) - lo;
+    const auto layout = u32(0x01D6D880u + 0x984);
+    const bool extended = s.ram && s.ram_size >= b3track_trial::end && (layout == 1 || layout == 2);
+    std::uint8_t snapshot[0x3b0];
+    if (extended) std::memcpy(snapshot, s.ram + lo, bytes);
+    for (unsigned i = 0; i < views; ++i) {
+        const auto st = start + i * 0x1CCu;
+        if (!extended) grab(st, 0x1CC);
+        auto capture = [&](std::uint32_t at) {
+            const auto a = u32(at);
+            if (ram(a, 0x60)) grab(a, 0x60);
+            else if (extended && b3track_trial::header(a)) {
+                const auto index = (a - b3track_trial::base) / b3track_trial::slot;
+                if (layout == 1 && index >= 10) return;
+                const auto key = 0x67D880u + 0x3E3800u + (layout == 1 ? 0xD34800u : 0xB34800u) + index * 0x28000u;
+                std::memcpy(snapshot + (at - lo), &key, 4);
+                grab(key, 0x60, s.ram + a);
+                report_track_packet(s, a, index);
+            }
+        };
+        for (unsigned j = 0; j < 17; ++j) {
+            capture(st + 0x7C + 4 * j);
+            capture(st + 0xC4 + 4 * j);
+        }
+        capture(st + 0x1C4);
+    }
+    if (extended) grab(lo, bytes, snapshot);
 }
 
 // True if every byte of [a, a+n) outside [a+skip_lo, a+skip_hi) equals the shadow image (and was captured before).
@@ -840,7 +904,7 @@ void b3gv::on_poll(std::uint64_t poll, std::uint64_t vblank, const b3gv::Memory&
     s.read = m.read_u8;
     s.memory = m.ctx;
     s.ram = m.ram != nullptr && m.ram_size >= kRamEnd ? m.ram : nullptr;
-    s.ram_size = s.ram ? kRamEnd : 0;
+    s.ram_size = s.ram ? m.ram_size : 0;
     if (s.ram == nullptr && s.read == nullptr) {
         std::fprintf(stderr, "[B3SCENE] on_poll without guest memory\n");
         std::fflush(stderr);
@@ -881,16 +945,9 @@ void b3gv::on_poll(std::uint64_t poll, std::uint64_t vblank, const b3gv::Memory&
     // Construct / Update of both at +0x12A348 / +0x12A514: func_0019B380, func_0019A550], with its blocks and player
     // 2's race car block +0x18E0 (func_0021C010's +0x18EA test, the view index at track +0x1C)
     const bool split = u32(0x51BA88U) == 0x51AEC0U;
+    grab_tracks(kWorld + 0x12A348U, split ? 2U : 1U);
     for (std::uint32_t idx = 0; idx < (split ? 2U : 1U); ++idx) {
         const std::uint32_t st = kWorld + 0x12A348U + 0x1CCU * idx;
-        grab(st, 0x1CC);
-        for (std::uint32_t j = 0; j < 17; ++j) {
-            for (std::uint32_t slot : {0x7CU, 0xC4U}) {
-                const std::uint32_t blk = u32(st + slot + 4 * j);
-                if (ram(blk, 0x60)) grab(blk, 0x60);   // +0x04 unit index, +0x58 0 = high / 1 = LOD block
-            }
-        }
-        if (const std::uint32_t cur = u32(st + 0x1C4); ram(cur, 0x60)) grab(cur, 0x60);
         if (const std::uint32_t bk = u32(st + 0x1C8); ram(bk, 0x70)) grab(bk + 0x60, 0x10);
         if (idx == 1)
             if (const std::uint32_t view = u32(st + 0x1C); view < 2) grab(kWorld + 0x12AD50U + 0x27D0U * view + 0x18E0U, 0x10);

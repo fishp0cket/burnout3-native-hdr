@@ -1,3 +1,4 @@
+#include "b3track_trial.h"
 // test_modtool -- the mod kit's asset tools (include/b3modtool/modtool.h; docs/modding/b3modtool.md): path patterns,
 // b3patch diff / apply, the string tables' text form, PNG, rasters written back into a texture dictionary (built here:
 // swizzled and plain uploads, CLUTs, mip levels), and pack / verify on mod folders and a fake disc folder the test
@@ -1987,13 +1988,21 @@ TEST(track_import_synthetic) {
     if (!big) return;
     track_grid(60, 18, big->v, big->tri, 0.5f);
     CHECK(track_import_meshes(st, sm, ms, sw, {}, {}, s2, m2, &rep, &why) && rep.restripped == 1 && rep.blocks_grown == 1 && rep.moved >= 1);
-    CHECK(m2.size() == sm.size() + 0x8000 && rd_u32(s2, 0x88) == 0x10000 && rd_u32(s2, 0x84) == 0x10000 && rd_u32(m2, 8) == 0x10000);
+    if (b3track_trial::enabled() && std::getenv("B3_TRACK_FORCE_PACKET") && std::string(std::getenv("B3_TRACK_FORCE_PACKET")) == "1") {
+        CHECK(rd_u32(m2, 8) > kTrackHighSlot && rd_u32(m2, 8) <= b3track_trial::slot);
+        CHECK(rd_u32(s2, 0x88) == rd_u32(m2, 8) && rd_u32(s2, 0x84) == rd_u32(m2, 8));
+    } else CHECK(m2.size() == sm.size() + 0x8000 && rd_u32(s2, 0x88) == 0x10000 && rd_u32(s2, 0x84) == 0x10000 && rd_u32(m2, 8) == 0x10000);
     CHECK(track_files_read(s2, m2, t3, &why) && t3.sites.size() == 3 && track_mesh_read(m2, t3.sites[0].chain1, t3.sites[0].chain2, b0));
     CHECK(mesh_set(b0) == track_mesh_hash(big->v, big->tri, b0.layout));
     CHECK(track_mesh_read(m2, t3.sites[2].chain1, t3.sites[2].chain2, b0) && track_mesh_read(sm, tf.sites[2].chain1, tf.sites[2].chain2, a0) && mesh_set(b0) == mesh_set(a0));
     // over the slot (160 KB for a high block): refused
     track_grid(250, 40, big->v, big->tri, 0.5f);
-    CHECK(!track_import_meshes(st, sm, ms, sw, {}, {}, s2, m2, &rep, &why) && why.find("slot") != std::string::npos);
+    if (b3track_trial::enabled()) {
+        CHECK(track_import_meshes(st, sm, ms, sw, {}, {}, s2, m2, &rep, &why));
+        CHECK(rd_u32(m2, 8) > kTrackHighSlot && rd_u32(m2, 8) <= b3track_trial::slot);
+        CHECK(track_files_read(s2, m2, t3, &why) && t3.sites.size() == 3 && track_mesh_read(m2, t3.sites[0].chain1, t3.sites[0].chain2, b0));
+        CHECK(mesh_set(b0) == track_mesh_hash(big->v, big->tri, b0.layout));
+    } else CHECK(!track_import_meshes(st, sm, ms, sw, {}, {}, s2, m2, &rep, &why) && why.find("slot") != std::string::npos);
     // refusals: from another file, a mesh that is not the route's, a section's material changed, UVs off the range
     Buf other = st;
     other[0x5C] ^= 1;

@@ -1,0 +1,158 @@
+name: Windows Upgrades
+
+on:
+  push:
+    branches: [upgrades-dev]
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-upgrades-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: bash tools/upgrades/check.sh
+  build:
+    needs: checks
+    if: github.repository == 'fishp0cket/burnout3-native-hdr'
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - name: Keep Unix line endings for the build scripts
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: MSYS
+          update: true
+          cache: false
+          install: make python git curl tar zstd diffutils
+      - name: Prepare the pinned MinGW and SDL3 packages
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          base=https://repo.msys2.org/mingw/mingw64
+          win="$PWD/build-win"
+          mkdir -p "$win"/{pkgs,toolchain,sdl}
+          packages=tools/toolchain/msys2-packages.sha256
+          files="$PWD/tools/toolchain/toolchain.sha256"
+          unpack() {
+            local hash=$1 pkg=$2 dest=$3 archive="$win/pkgs/$2"
+            echo "Checking $pkg"
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error \
+              --retry 3 --connect-timeout 20 --max-time 240 "$base/$pkg" -o "$archive"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --quiet -
+            tar --zstd --no-same-owner -xf "$archive" -C "$dest"
+          }
+          # Version 1.5.2's file manifest matches binutils 2.47-3 and zlib 1.3.2-2.
+          while read -r hash pkg; do
+            case "$pkg" in
+              ''|*-binutils-2.47-[14]-*|*.r420.*|*-zlib-1.3.2-3-*) continue ;;
+            esac
+            unpack "$hash" "$pkg" "$win/toolchain"
+          done < "$packages"
+          (cd "$win/toolchain/mingw64" && sha256sum --quiet -c "$files")
+          # This separate archive is pinned again by tools/render/build_win.sh.
+          unpack 12a874d28420f436d6bb43edc69ce579b4d4c85ec5a239e5f1e8fe49fe5f615d \
+            mingw-w64-x86_64-sdl3-3.4.2-1-any.pkg.tar.zst "$win/sdl"
+          test -s "$win/sdl/mingw64/lib/libSDL3.a"
+          test -s "$win/sdl/mingw64/lib/libSDL3.dll.a"
+      - name: Fetch the pinned DXC release for both HDR shader formats
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip'
+          $hash = 'ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1'
+          Invoke-WebRequest -Uri $url -OutFile build-win/dxc.zip
+          if ((Get-FileHash build-win/dxc.zip -Algorithm SHA256).Hash -ne $hash) { throw 'DXC archive hash mismatch' }
+          Expand-Archive -Path build-win/dxc.zip -DestinationPath build-win/dxc
+      - name: Compile and verify the Windows HDR renderer
+        shell: msys2 {0}
+        env:
+          FULL_BUILD: 'true'
+        run: |
+          set -euo pipefail
+          export WIN="$PWD/build-win"
+          export MSYS2_PKGS="$WIN/pkgs" SDL3_MINGW="$WIN/sdl/mingw64" OUT="$WIN/s0native"
+          export NATIVE_FROM=bundle CCACHE=0 RENDER=1 STRIP=1 JOBS=4
+          export B3_VERSION_HASH="${GITHUB_SHA:0:8}"
+          # The upstream WSL scripts use only wslpath -m / -w and cmd.exe /c.
+          # cygpath handles these path formats. Do not translate /c into a drive name.
+          wslpath() { cygpath "$@"; }
+          export -f wslpath
+          export MSYS2_ARG_CONV_EXCL='*'
+          mkdir -p "$OUT"
+          # Test the same Windows compiler bridge before starting ~5,000 units.
+          (
+            source tools/toolchain/wincc.sh
+            wincc_init "$WIN/toolchain/mingw64" "$PWD" "$OUT"
+            echo -dumpmachine > "$OUT/probe.rsp"
+            wincc_run "$OUT" g++.exe probe.rsp | grep -F x86_64-w64-mingw32
+          )
+          export B3_HDR_DXC="$WIN/dxc/bin/x64/dxc.exe"
+          test -s "$B3_HDR_DXC"
+          for name in test_hdr test_hdr_output; do
+            printf '%s\n' -std=c++20 -O2 -Wall -Wextra -Werror -Isrc "tests/$name.cpp" -static -o "build-win/$name.exe" > "$OUT/$name.rsp"
+            (
+              source tools/toolchain/wincc.sh
+              wincc_init "$WIN/toolchain/mingw64" "$PWD" "$OUT"
+              wincc_run "$PWD" g++.exe "build-win/s0native/$name.rsp"
+            )
+            "$WIN/$name.exe"
+          done
+          targets=(b3render.dll Burnout3Launcher.exe SDL3.dll)
+          if [ "$FULL_BUILD" = true ]; then
+            bash tools/native/build_win.sh
+            targets+=(native_play.exe)
+          else
+            bash tools/render/build_win.sh
+          fi
+          # Argument conversion is off for cmd /c. Give native objdump
+          # relative filenames instead of MSYS paths beginning with /d/.
+          (
+            cd "$OUT"
+            for target in "${targets[@]}"; do
+              test -s "$target"
+              "$WIN/toolchain/mingw64/bin/objdump.exe" -f "$target" > "$target.info"
+              grep -F 'file format pei-x86-64' "$target.info"
+            done
+          )
+          # Catch a build which accidentally compiled the SDR-only code path.
+          grep -aFq '[HDR] scRGB FP16 active' "$OUT/b3render.dll"
+          bash tools/render/package_hdr.sh
+          bash tools/upgrades/package.sh
+      - name: Load the DLL and check the renderer entry points
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = (Resolve-Path build-win/upgrades/bin/b3render.dll).Path
+          $module = [System.Runtime.InteropServices.NativeLibrary]::Load($file)
+          try {
+            foreach ($symbol in 'b3r_open','b3r_open_main','b3r_run_main','b3r_submit','b3r_close') {
+              [void][System.Runtime.InteropServices.NativeLibrary]::GetExport($module, $symbol)
+              Write-Host "Found $symbol"
+            }
+          } finally {
+            [System.Runtime.InteropServices.NativeLibrary]::Free($module)
+          }
+      - name: Upload portable Windows test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: B3-Upgrades-Win64-${{ github.run_number }}
+          path: build-win/upgrades/
+          if-no-files-found: error
+          retention-days: 14
+
+

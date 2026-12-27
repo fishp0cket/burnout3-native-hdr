@@ -1,4 +1,5 @@
 // b3host native backend (S0): see include/b3host/native_backend.h and docs/standalone.md §8.
+#include "b3track_trial.h"
 #include "b3host/native_backend.h"
 #include "b3host/watch.h"
 #include "b3host/split_array.h"
@@ -269,7 +270,7 @@ static std::string guards_off_reason(const char* asked) {
 NativeBackend::NativeBackend(const char* guards_off)
     : guards_off_(guards_off_reason(guards_off)),
       ram_(kMainRamSize, guards_off_.empty() ? ram_guard_size() : 0, "guest RAM",
-           split::ram_bytes() - kMainRamSize),   // MORE RIVALS: 33 MB more reserved, grown at the first race that needs it
+           (b3track_trial::enabled() ? b3track_trial::end : split::ram_bytes()) - kMainRamSize),   // MORE RIVALS: 33 MB more reserved, grown at the first race that needs it
       spr_(kScratchpadSize, guards_off_.empty() ? 64u * 1024u : 0, "the scratchpad") {}
 
 std::string NativeBackend::guard_text() const {

@@ -100,6 +100,8 @@ enum : std::uint32_t {
     kRowExtraWorldTourCars = 723,   // wtextra: EXTRA CARS IN WORLD TOUR (SELECT CAR, with CUSTOM or BETA on)
     kRowWorldTourTraffic = 724, kRowWorldTourTrafficCheck = 725,   // wttraffic: the WORLD TOUR section
     kRowExtrasCount = 726,   // extrascount: EXTRAS COUNT FOR PROGRESS (the PROGRESS section, the tab's first)
+    kUp_category = 0x15100, kUp_gravity, kUp_laps,
+    kUp_enable = 0x15000, kUp_lift, kUp_crash, kUp_breaker, kUp_hits, kUp_damage_off, kUp_timer, kUp_infinite, kUp_drain, kUp_earn, kUp_deform, kUp_reach,
     kSection = 0xFFFF0000u,
 };
 
@@ -1249,7 +1251,75 @@ Content build_content(const Settings& s, const Env& env) {
         c.tabs.push_back(std::move(t));
     }
     {   // sdk2b: the code mods' rows (a section per mod), then DEVELOPER MODS: the last row of the last tab
-        Tab t{"MODS", env.mod_rows};
+        Tab t{"MODS", {}};
+        Tab u{"UPGRADES", {}};
+        u.rows.push_back(section(160, "WORLD TOUR   /   NEXT EVENT"));
+        u.rows.push_back(toggle(kUp_enable, "WORLD TOUR MODS", s.wtup_enable != 0,
+            "Enables the event controls below in World Tour races. Start a new event after changes. Traffic, HUD and display have independent switches."));
+        // Move the same rows, preserving their original edit paths and persistent keys.
+        auto move_row = [&](std::uint32_t id) {
+            for (auto& tab : c.tabs) for (auto it = tab.rows.begin(); it != tab.rows.end(); ++it)
+                if (it->id == id) { u.rows.push_back(std::move(*it)); tab.rows.erase(it); return; }
+        };
+        move_row(kRowExtrasCount);
+        u.rows.back().description = "Shared with Single Event. Turn on before a modified race for normal progress handling. Off can block unlocks. Use a separate profile for testing.";
+        u.rows.push_back(choice(kUp_lift, "MOON JUMP", {"Off","25%","50%","75%","100%","125%","150%","175%","200%","225%","250%"},
+            s.wtup_lift, "Hold Moon Jump. 100% is the original High lift. Above 100% is experimental."));
+        u.rows.push_back(toggle(kUp_crash, "INSTANT CRASH", s.wtup_crash != 0, "Press the Crash on Demand binding to wreck your car."));
+        u.rows.push_back(choice(kUp_breaker, "CRASHBREAKER", {"Off","Traffic","Full"}, s.wtup_breaker, "Full includes nearby rivals. Crash junctions keep their own rules."));
+        if (s.wtup_breaker) u.rows.push_back(choice(kUp_hits, "CRASHBREAKER AFTER", {"0","1","2","3"}, s.wtup_hits, "Vehicles involved before the button activates. Zero arms immediately."));
+        const std::vector<std::string> rates{"50%","75%","100%","125%","150%"};
+        if (s.wtup_breaker==2) u.rows.push_back(choice(kUp_reach, "RIVAL BLAST RADIUS", rates, s.wtup_reach, "Full only. Changes reach against race cars. Traffic radius stays original."));
+        u.rows.push_back(choice(kUp_gravity, "DRIVING GRAVITY", {"25%","50%","100%","150%"}, s.wtup_gravity,
+            "Player only during driving forces. Wrecks and AI keep their own physics."));
+        u.rows.push_back(choice(kUp_laps, "CIRCUIT LAPS", {"Game","1","2","3","4","5"}, s.wtup_laps,
+            "Overrides multi-lap World Tour races only. Use Game for the original event length."));
+        u.rows.push_back(choice(kUp_deform, "CAR DEFORMATION", {"None","50%","100%","150%","200%"}, s.wtup_deform, "Body deformation on impact for race cars. Health is separate."));
+        u.rows.push_back(section(161, "ROAD RAGE   /   NEXT EVENT"));
+        u.rows.push_back(toggle(kUp_damage_off, "DISABLE PLAYER DAMAGE", s.wtup_damage_off!=0, "Stops player health deductions in Road Rage. Crashes still occur."));
+        u.rows.push_back(choice(kUp_timer, "TIME LIMIT", {"Game","60 s","90 s","120 s","180 s","240 s","300 s","Unlimited"}, s.wtup_timer,
+            "Unlimited disables the timeout. Events that finish on timeout may require a restart. Use Game for medal runs."));
+        u.rows.push_back(section(162, "BOOST   /   NEXT EVENT"));
+        u.rows.push_back(toggle(kUp_infinite, "UNLIMITED BOOST", s.wtup_infinite!=0, "Keeps player boost full during World Tour races."));
+        if (!s.wtup_infinite) {
+            u.rows.push_back(choice(kUp_drain, "BOOST CONSUMPTION", rates, s.wtup_drain, "Player boost drain per simulation tick."));
+            u.rows.push_back(choice(kUp_earn, "BOOST EARNING", rates, s.wtup_earn, "Player boost earned from driving actions."));
+        }
+        u.rows.push_back(section(163, "TRAFFIC   /   NEXT EVENT"));
+        move_row(kRowWorldTourTraffic);
+        move_row(kRowWorldTourTrafficCheck);
+        u.rows.push_back(section(164, "DISPLAY   /   LIVE"));
+        move_row(kRowCrashCamera);
+        move_row(kRowWholeTrack);
+        move_row(kRowTrafficDistance);
+        move_row(kRowBloomLevel);
+        bool hud = false;
+        for (const auto& item : env.mod_rows) {
+            if (item.kind == RowKind::kSection) hud = item.label == "B3WT-HUD";
+            if (!hud) t.rows.push_back(item);
+            else if (item.kind == RowKind::kSection) u.rows.push_back(section(165, "RACE HUD   /   LIVE"));
+            else u.rows.push_back(item);
+        }
+        for (auto& tab : c.tabs) {
+            for(std::size_t j=tab.rows.size(); j-->0;)
+                if(tab.rows[j].kind==RowKind::kSection && (j+1==tab.rows.size() || tab.rows[j+1].kind==RowKind::kSection))
+                    tab.rows.erase(tab.rows.begin()+j);
+        }
+        // Keep the selector in focus while changing categories. Filter presentation only.
+        std::vector<std::string> cats={"All","World Tour","Road Rage","Boost","Traffic","Display"};
+        if (std::any_of(u.rows.begin(),u.rows.end(),[](const Row& x){return x.id==kSection+165;})) cats.push_back("HUD");
+        const auto cat=std::size_t(s.wtup_category)<cats.size() ? s.wtup_category : 0;
+        if (cat) {
+            std::vector<Row> filtered;
+            bool keep=false;
+            for(auto& item:u.rows) {
+                if(item.kind==RowKind::kSection) keep=item.id==kSection+159u+unsigned(cat);
+                if(keep) filtered.push_back(std::move(item));
+            }
+            u.rows.swap(filtered);
+        }
+        u.rows.insert(u.rows.begin(),choice(kUp_category,"CATEGORY",cats,cat,"Choose a group with left and right. All shows every installed control."));
+        c.tabs.push_back(std::move(u));
         // tune4 (the tuning console, docs/modding/tuning.md)
         t.rows.push_back(section(18, "DEVELOPER"));
         t.rows.push_back(toggle(kRowDeveloperMods, "DEVELOPER MODS", s.developer_mods != 0,
@@ -1724,6 +1794,24 @@ bool language_edit(Settings& s, const Env& env, const Edit& e) {
 }
 
 bool apply_edit(Settings& s, const Edit& e) {
+    switch (e.id) {
+    case kUp_category: s.wtup_category = int(std::min<std::size_t>(e.value,6)); return true;
+    case kUp_laps: s.wtup_laps = int(std::min<std::size_t>(e.value,5)); return true;
+    case kUp_gravity: s.wtup_gravity = int(std::min<std::size_t>(e.value,3)); return true;
+    case kUp_enable: s.wtup_enable = int(std::min<std::size_t>(e.value, 1)); return true;
+    case kUp_lift: s.wtup_lift = int(std::min<std::size_t>(e.value, 10)); return true;
+    case kUp_crash: s.wtup_crash = int(std::min<std::size_t>(e.value, 1)); return true;
+    case kUp_breaker: s.wtup_breaker = int(std::min<std::size_t>(e.value, 2)); return true;
+    case kUp_hits: s.wtup_hits = int(std::min<std::size_t>(e.value, 3)); return true;
+    case kUp_damage_off: s.wtup_damage_off = int(std::min<std::size_t>(e.value, 1)); return true;
+    case kUp_timer: s.wtup_timer = int(std::min<std::size_t>(e.value, 7)); return true;
+    case kUp_infinite: s.wtup_infinite = int(std::min<std::size_t>(e.value, 1)); return true;
+    case kUp_drain: s.wtup_drain = int(std::min<std::size_t>(e.value, 4)); return true;
+    case kUp_earn: s.wtup_earn = int(std::min<std::size_t>(e.value, 4)); return true;
+    case kUp_deform: s.wtup_deform = int(std::min<std::size_t>(e.value, 4)); return true;
+    case kUp_reach: s.wtup_reach = int(std::min<std::size_t>(e.value, 4)); return true;
+    default: break;
+    }
     const std::size_t v = e.value;
     if (e.id >= kRowLayerColour && e.id < kRowLayerColour + 8u && !e.action) {   // paint2: a layer's COLOUR (Game, ready, Custom)
         const int player = int(e.id - kRowLayerColour) / 4, layer = int(e.id - kRowLayerColour) % 4;

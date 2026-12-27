@@ -63,6 +63,39 @@ constexpr std::uint32_t kGoSingleEventTag = 0x0051B920u;    // [C] +0x1B8 of a S
 constexpr std::uint32_t kGoMenuChoices = 0x01E900B0u;       // [C] CB3MenuChoices: +8 the mode (0 RACE .. 3 CRASH)
 constexpr int kGoCrashMode = 3;
 
+// High bits of the recorded game_mods word. Never merged into Single Event options.
+inline bool tour_enabled(unsigned w) { return (w>>17)>0 && (w>>17)<=15600; }
+inline unsigned tour_pack(unsigned w) { return tour_enabled(w) ? (w>>17)-1 : 0; }
+inline bool tour_infinite(unsigned w) { return tour_pack(w)%26==25; }
+inline unsigned tour_laps(unsigned w) { return tour_pack(w)/2600; }
+inline float tour_gravity(unsigned w) {
+    constexpr float scales[]={0.25f,0.5f,1.f,1.5f};
+    return tour_enabled(w) ? scales[(tour_pack(w)/650)%4] : 1.f;
+}
+inline unsigned tour_field(unsigned w, unsigned shift, unsigned mask=7u) { return (w >> shift) & mask; }
+inline bool tour_stage(unsigned cur, unsigned tag, int type, int mode) {
+    return cur==kGoOnePlayerStage && tag==0x0051B928u && type==0 && mode>=0 && mode<kGoCrashMode;
+}
+inline float tour_rate(unsigned w, unsigned shift) {
+    const unsigned x=tour_pack(w);
+    const unsigned v=shift==27 ? (x/130)%5 : shift==18 ? (x%26)%5 : (x%26)/5;
+    return !w || v>4 ? 1.f : 0.5f + 0.25f*v;
+}
+inline unsigned tour_party(unsigned w) {
+    if (!tour_enabled(w)) return 0;
+    const auto cb=tour_field(w,9,3);
+    return game_options_word(false,cb==1 || cb==2,tour_field(w,11,3),cb==2) |
+           party_word(0,false,tour_field(w,4,15) ? 3 : 0,(w & (1u<<8))!=0,false,false);
+}
+inline unsigned tour_deform(unsigned w) {
+    constexpr unsigned order[]={1,2,0,3,4};
+    const auto d=(tour_pack(w)/26)%5;
+    return tour_enabled(w) && d<5 ? order[d] : 0;
+}
+inline bool tour_changes(unsigned w, bool rage) {
+    return w && (tour_party(w) || (rage && (w & (15u<<13))) || tour_infinite(w) || tour_gravity(w)!=1 || tour_laps(w) ||
+                 tour_rate(w,18)!=1 || tour_rate(w,21)!=1 || tour_deform(w));
+}
 // The current mode (`current`, masked to the EE's 32 MB) and its +0x1B8 (`tag`) are a race the options apply to
 inline bool game_options_stage(std::uint32_t current, std::uint32_t tag) {
     return (current == kGoOnePlayerStage || current == kGoTwoPlayerStage) && tag == kGoSingleEventTag;

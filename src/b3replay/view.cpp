@@ -2134,7 +2134,17 @@ void View::post_frame(const Frame& f, float display_aspect, b3gfx::FrameParams& 
     if (!surface_env) {   // the settings rows (the environment's prototype values win when set)
         fp.surface = b3gfx::FrameParams::Surface{};
         if (surface_detail) { fp.surface.relief = 3.0f; fp.surface.sheen = 0.35f; }
-        if (ambient_occlusion) fp.surface.ao = 0.8f;
+        if (ambient_occlusion) {
+            auto& sf = fp.surface;
+            sf.ao_world = 0.2f * float(ao_world);
+            sf.ao_moving = 0.2f * float(ao_moving);
+            sf.ao = ao_view ? 1.0f : std::max(sf.ao_world, sf.ao_moving);
+            sf.ao_radius = ao_radius == 0 ? 0.35f : ao_radius == 1 ? 0.65f : 1.2f;
+            sf.ao_samples = ao_samples == 0 ? 8 : ao_samples == 1 ? 12 : 24;
+            sf.ao_range = ao_range == 0 ? 30.f : ao_range == 1 ? 60.f : 100.f;
+            sf.debug = ao_view != 0;
+            sf.ao_view = ao_view;
+        }
     }
     blur_frame(f, fp);
     bloom_frame(f, fp);
@@ -3012,6 +3022,7 @@ void View::draw_list(b3gfx::Device& dev, const Frame& f, const std::vector<Model
         if (it == prop_items.end()) continue;
         for (int k : it->second) {
             b3gfx::DrawItem d = hi.items[std::size_t(k)];
+            d.ao_moving = true;
             to_colmajor(p.m, d.model);
             out.push_back(d);
         }
@@ -3024,8 +3035,10 @@ void View::draw_list(b3gfx::Device& dev, const Frame& f, const std::vector<Model
     {
         b3view::CarGlobals g = car_globals;
         g.env_world = env_world_map(dev, f, heads, &g);   // reflect-tunnel: the track in the env map (reflect2: and the cars)
+        const auto first_vehicle = out.size();
         vehicle_draws(dev, f.cam, f.vehicles, f.vehicles, heads, game_cull, eye, g, out, true,
                       night_on(f) || rain_on(f) ? tail_level() : -1.0f);
+        for (auto i = first_vehicle; i < out.size(); ++i) out[i].ao_moving = true;
     }
     vehicle_fades.resize(f.vehicles.size());   // traffic-popin: the shadows and lights fade with their cars
     for (std::size_t k = 0; k < f.vehicles.size(); ++k) vehicle_fades[k] = traffic_fade(f.vehicles[k], frame_now, f.cam.m.r[3]);

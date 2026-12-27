@@ -1,4 +1,4 @@
-# Burnout 3 Native • Upgrades 03.1 portable gameplay test
+# Burnout 3 Native • Upgrades 04 portable contact AO test
 
 Extract the entire Windows artifact into a fresh writable folder. Double-click Play.cmd.
 Choose your own US SLUS-21050 disc image under Game Data on the first run.
@@ -92,3 +92,22 @@ Source base: fishp0cket/burnout3-native-hdr, branch hdr-development.
 The separate upgrades-dev workflow tests the settings model, builds the
 Windows player and renderer and packages the HUD with the portable launcher.
 The executable has not been validated in a live World Tour campaign.
+
+## HD textures and contact shading
+
+Keep the previous installation until you have relocated any HD files you need.
+Settings transfer retains the installed pack path without copying the files.
+At launch, the selected folder takes priority, then the configured and default
+Panda_Venom install folders, then textures/SLUS-21050 in bin or beside Play.cmd.
+The launcher respects HD Textures Off. See bin/appdata/native/hd-check.txt for
+a sample decode result. A sample cannot verify the whole pack or its authorship.
+Use HD Textures in the launcher to install or select a missing pack.
+
+Enable Ambient Occlusion under Graphics > Lighting. Start at Dynamic 60%,
+Environment 0%, 0.65 m, 12 samples, 60 m. Compare Normal and Visibility on a
+road near a barrier. Moving mask should show cars and moving props. Tiles shows
+where sampling is allowed and may cover the screen near the camera or with
+missing bounds. A nonzero Environment setting enables full scene sampling.
+Return AO View to Normal after testing. Check for noise, halos and frame time
+in motion. This screen-space experiment cannot see off-screen surfaces.
+No baked data is included.

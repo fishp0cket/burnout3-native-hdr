@@ -1558,6 +1558,54 @@ std::string ltr(const App& a, const std::string& s);
 fs::path hdpack_install(const App& a) {
     return a.cfg.hd_pack_install.empty() ? hdpack::default_install(a.pref) : path_from_utf8(a.cfg.hd_pack_install);
 }
+// Verify a real replacement before selecting a discovered directory. Limit
+// startup work even if an imported path points at a large unrelated tree.
+bool hd_sample(const fs::path& dir, std::string& sample) {
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) return false;
+    fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+    int files = 0, attempts = 0;
+    for (; !ec && it != end && ++files <= 4096 && attempts < 16; it.increment(ec)) {
+        if (it.depth() >= 12) it.disable_recursion_pending();
+        if (it->is_symlink(ec) || !it->is_regular_file(ec)) continue;
+        b3asset::HdKey key{};
+        if (!b3asset::parse_hd_name(utf8_of(it->path().filename()), key)) continue;
+        ++attempts;
+        b3asset::Image image;
+        if (b3asset::load_replacement(utf8_of(it->path()), image)) {
+            sample = utf8_of(it->path());
+            return true;
+        }
+    }
+    return false;
+}
+void check_start_hd(App& a) {
+    const fs::path local = hdpack::pack_dir(hdpack::default_install(a.pref));
+    std::vector<fs::path> paths;
+    if (!a.settings.hd_pack_dir.empty()) paths.push_back(path_from_utf8(a.settings.hd_pack_dir));
+    paths.push_back(hdpack::pack_dir(hdpack_install(a)));
+    paths.push_back(local);
+    paths.push_back(a.exe_dir / "textures" / hdpack::kFolderName);
+    paths.push_back(a.exe_dir.parent_path() / "textures" / hdpack::kFolderName);
+    std::ofstream report(a.pref / "hd-check.txt", std::ios::binary);
+    std::vector<fs::path> tried;
+    for (const auto& path : paths) {
+        if (std::find(tried.begin(), tried.end(), path) != tried.end()) continue;
+        tried.push_back(path);
+        std::string sample;
+        if (!hd_sample(path, sample)) {
+            report << "No decodable sample in " << utf8_of(path) << "\n";
+            continue;
+        }
+        if (a.settings.hd_pack_dir != utf8_of(path)) {
+            a.settings.hd_pack_dir = utf8_of(path);
+            save_settings(a);
+        }
+        report << "Decoded " << sample << "\nHD textures " << (a.settings.hd_textures ? "enabled" : "disabled by settings") << "\n";
+        return;
+    }
+    report << "No verified pack. See HD Textures for Panda_Venom installation.\n";
+}
 bool hdpack_running(const App& a) { return a.hdp.job != nullptr; }
 std::string hdpack_url(const App& a) { return a.hdp.url.empty() ? hdpack::url_in_use() : a.hdp.url; }
 std::string mb_of(std::uint64_t b) { return std::to_string((b + (1u << 19)) >> 20); }
@@ -1903,6 +1951,9 @@ void reload_data_folder(App& a) {
     a.cfg = Config{};
     load_config(config_file(a.pref), a.cfg);
     load_settings(a);
+#ifdef B3_HDR_SHADERS
+    check_start_hd(a);
+#endif
     controls_load(a);
     refresh(a);
     load_replays(a);
@@ -13325,6 +13376,37 @@ int main(int argc, char** argv) {
         else if (s == "--keep") keep_arg = next();
         else if (s == "--screenshot") shot_dir = next();
         else if (s == "--getmods-check") return getmods_cli(next());   // getmods: the install path against GitHub, no window
+        else if (s == "--upgrades-hd-test") {
+            const auto arg = next();
+            if (arg.empty()) return 2;
+            std::error_code ec;
+            const auto dir = fs::absolute(path_from_utf8(arg), ec);
+            if (ec || !fs::create_directory(dir, ec)) return 3;
+            App probe;
+            probe.pref = dir;
+            probe.exe_dir = dir / "bin";
+            const auto pack = hdpack::pack_dir(hdpack::default_install(dir));
+            if (!fs::create_directories(pack / "replacements", ec)) return 4;
+            const auto file = pack / "replacements" / "abc-00000000.dds";
+            std::ofstream(file) << "broken";
+            std::string sample;
+            if (hd_sample(pack, sample)) return 5;
+            const std::uint8_t rgb[3] = {40, 80, 120};
+            if (!write_test_dds(file, 8, 8, rgb)) return 6;
+            probe.settings.hd_pack_dir = utf8_of(dir / "missing");
+            probe.settings.ao_moving = 4;
+            probe.settings.ambient_occlusion = true;
+            save_settings(probe, true);
+            load_settings(probe);
+            check_start_hd(probe);
+            b3settings::Settings back;
+            if (!b3settings::load_file(utf8_of(settings_file(dir)), back) ||
+                !back.hd_textures || !back.ambient_occlusion || back.ao_moving != 4 ||
+                path_from_utf8(back.hd_pack_dir) != pack) return 7;
+            b3asset::HdPack idx;
+            idx.open(back.hd_pack_dir);
+            return idx.files.size() == 1 ? 0 : 8;
+        }
         else if (s == "--hdpack-check") {   // hdpackdl: the HD pack's Download and install, no window
             const std::string d = next();
             return hdpack_cli(d, next());

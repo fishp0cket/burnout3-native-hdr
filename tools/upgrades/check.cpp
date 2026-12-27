@@ -12,6 +12,14 @@ using namespace b3native;
 void b3host::fatal(const std::string& m){throw std::runtime_error(m);}
 int main(){
  Settings s; Env env;
+ {
+   Settings test;
+   assert(!test.ambient_occlusion && test.ao_world==0 && test.ao_moving==3);
+   assert(apply_edit(test,{373,1}) && test.ambient_occlusion);
+   for(int i=0;i<6;++i) assert(apply_edit(test,{0x15300+i,999}));
+   assert(test.ao_moving==5 && test.ao_world==5 && test.ao_radius==2);
+   assert(test.ao_samples==2 && test.ao_range==2 && test.ao_view==3);
+ }
  auto add=[&](unsigned id,std::string label,bool sec){
    Row r;r.id=id;r.label=label;r.kind=sec?RowKind::kSection:RowKind::kToggle;
    if(!sec)r.values={"Off","On"};

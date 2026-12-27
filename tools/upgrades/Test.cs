@@ -24,6 +24,9 @@ static partial class Manager {
             Reject(()=>Preset("b3_preset=1\nmusic_folder=private",true));
             Reject(()=>Preset("b3_preset=1\nwtup_lift=11",true));
             string settings=Under(temp,"settings.zip"),saves=Under(temp,"cards.zip");
+            string pack=Path.Combine(Data,@"hd-pack\SLUS-21050");
+            Directory.CreateDirectory(pack);
+            File.AppendAllText(pc,"\nhd_pack_dir=<install>/appdata/native/hd-pack/SLUS-21050\nao_moving=4\nao_world=0\nambient_occlusion=1\n");
             Export(settings,false); Export(saves,true);
             var payload=Unpack(settings,false);
             Assert(!payload.Keys.Any(SaveName)&&payload.ContainsKey("mod-settings/b3wt-hud.ini"),"settings scope");
@@ -33,6 +36,7 @@ static partial class Manager {
             Write(Under(Data,"saves/profile-1.sav"),new byte[]{8});
             Restore(payload,false);
             var round=Ini(Text(pc));
+            Assert(round["hd_pack_dir"]==pack && round["ao_moving"]=="4" && round["ao_world"]=="0" && round["ambient_occlusion"]=="1","HD and AO migration");
             Assert(round["wtup_pace"]=="3"&&round["wtup_lift"]=="7"&&round["b_stored"]=="1"&&!round.ContainsKey("unknown"),"merge");
             Assert(!Text(Under(Data,"launcher.ini")).Contains("do-not-migrate"),"save path");
             Assert(File.ReadAllBytes(Under(Data,"saves/profile-1.sav"))[0]==8,"save isolation");

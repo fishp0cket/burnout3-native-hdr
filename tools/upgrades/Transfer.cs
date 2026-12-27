@@ -84,6 +84,32 @@ static partial class Manager {
             return b;
         }
     }
+    // Resolve portable HD paths while the previous program folder is known.
+    // Keep the files in place. A settings archive never includes texture data.
+    static void PreserveHD(Dictionary<string,byte[]> map,string data) {
+        string bin=Path.GetFullPath(Path.Combine(data,@"..\.."));
+        string fallback=Path.Combine(data,@"hd-pack\SLUS-21050");
+        foreach(string name in new[]{Pc,"launcher.ini"}) {
+            if(!map.ContainsKey(name))continue;
+            string key=name==Pc?"hd_pack_dir":"hd_pack_install";
+            string original=Utf.GetString(map[name]);
+            var ini=Ini(original);
+            string path;
+            ini.TryGetValue(key,out path);
+            if(String.IsNullOrEmpty(path)){
+                if(name!=Pc || !Directory.Exists(fallback))continue;
+                path=fallback;
+            }else if(path.StartsWith("<install>/")||path.StartsWith(@"<install>\")){
+                string tail=path.Substring(10).Replace('/','\\');
+                if(Path.IsPathRooted(tail)||tail.Split('\\').Contains(".."))continue;
+                path=Path.Combine(bin,tail);
+            }else continue;
+            if(!Directory.Exists(path))continue;
+            string line=key+" = "+path;
+            var match=new Regex(@"(?m)^[ \t]*"+key+@"[ \t]*=[^\r\n]*");
+            map[name]=Utf.GetBytes(match.IsMatch(original)?match.Replace(original,m=>line):original+"\n"+line+"\n");
+        }
+    }
     static Dictionary<string,byte[]> Capture(string data,bool saves) {
         var map=new Dictionary<string,byte[]>(StringComparer.OrdinalIgnoreCase);
         var names=new List<string>();
@@ -104,6 +130,7 @@ static partial class Manager {
             if(new FileInfo(p).Length>(saves?33554432:1048576))throw new InvalidDataException(k);
             map[k]=File.ReadAllBytes(p);
         }
+        if(!saves)PreserveHD(map,data);
         if(map.Count==0 || (saves&&!map.Keys.Any(k=>k.EndsWith(".sav"))))throw new InvalidDataException(saves?"No portable profile cards found. Select a build with saves in bin/appdata/native/saves.":"No settings found.");
         return map;
     }

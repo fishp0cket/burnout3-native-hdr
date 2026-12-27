@@ -172,6 +172,7 @@ struct DrawItem {
     // sparkrefl: a short-lived additive particle (sparks, crash sparks, fire): with ROAD REFLECTIONS on it also marks the
     // frame alpha where it lands, and the reflection's trace takes little of it (a scrape's shower of sparks mirrored in a
     // wet road read as a glare patch)
+    bool ao_moving = false;
     bool particle = false;   // (with `ground`, after `textured`: the struct's padding, so DrawItem stays within 320 bytes)
     float blend_fix = -1.0f;                     // >= 0: blend by this constant (GS ALPHA with C = FIX), not by As
     // lampleak (the owner's AS/C2 car park: its columns, a blended texture, lit through by the lamps inside): a blended
@@ -642,6 +643,8 @@ struct FrameParams {
         float sky = 0.35f;                       // the share of light from straight above (faces turned from the sun)
         float grazing = 2.0f;                    // the sheen's Fresnel-like boost at grazing angles
         float ao = 0;                            // ambient occlusion strength (0: off; 1: full)
+        float ao_world = -1, ao_moving = 0, ao_range = 0;
+        int ao_samples = 12, ao_view = 0;
         float ao_radius = 1.2f;                  // m, the occlusion's reach in the world
         // weather (§38): a wet road, 0..1 (0: dry): the upward, grey ground of the opaque track darker and mirroring the
         // sky into the frame alpha (Fresnel), which the full-screen specular turns into FrameParams::specular's colour

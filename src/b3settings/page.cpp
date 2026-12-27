@@ -100,6 +100,7 @@ enum : std::uint32_t {
     kRowExtraWorldTourCars = 723,   // wtextra: EXTRA CARS IN WORLD TOUR (SELECT CAR, with CUSTOM or BETA on)
     kRowWorldTourTraffic = 724, kRowWorldTourTrafficCheck = 725,   // wttraffic: the WORLD TOUR section
     kRowExtrasCount = 726,   // extrascount: EXTRAS COUNT FOR PROGRESS (the PROGRESS section, the tab's first)
+    k_ao_moving = 0x15300, k_ao_world, k_ao_radius, k_ao_samples, k_ao_range, k_ao_view,
     kUp_hold = 0x15200, kUp_quick, kUp_steer, kUp_impact, kUp_blast, kUp_catchup, kUp_aggro, kUp_pace, kUp_grid, kUp_seconds, kUp_import, kUp_longlaps, kUp_slot, kUp_save, kUp_load, kUp_reset,
     kUp_category = 0x15100, kUp_gravity, kUp_laps,
     kUp_enable = 0x15000, kUp_lift, kUp_crash, kUp_breaker, kUp_hits, kUp_damage_off, kUp_timer, kUp_infinite, kUp_drain, kUp_earn, kUp_deform, kUp_reach,
@@ -619,7 +620,16 @@ Content build_content(const Settings& s, const Env& env) {
                                     std::size_t(std::clamp(s.window_light, 0, 4)),
                                     "The colour of lit windows at night. As set: each building's own, as the night lights give it. "
                                     "Warm, Neutral or Cool: every lit window that colour. Mixed: each window one of the three. Drawn only."));
-        // AMBIENT OCCLUSION (row 373) is held back in 1.3.0: it draws noise lines over the picture; it returns fixed in an update
+#ifdef B3_HDR_SHADERS
+        t.rows.push_back(toggle(kRowAmbientOcclusion, "AMBIENT OCCLUSION", s.ambient_occlusion,
+                                "Experimental contact shading. Start with the dynamic effect only."));
+        t.rows.push_back(choice(k_ao_moving, "DYNAMIC AO", {"0%", "20%", "40%", "60%", "80%", "100%"}, std::size_t(std::clamp(s.ao_moving, 0, 5)), "Contacts involving cars, traffic or moving props, including on the road."));
+        t.rows.push_back(choice(k_ao_world, "ENVIRONMENT AO", {"0%", "20%", "40%", "60%", "80%", "100%"}, std::size_t(std::clamp(s.ao_world, 0, 5)), "Extra shading between fixed surfaces. Zero skips distant static areas."));
+        t.rows.push_back(choice(k_ao_radius, "AO RADIUS", {"0.35 m", "0.65 m", "1.2 m"}, std::size_t(std::clamp(s.ao_radius, 0, 2)), "Maximum separation for local shading."));
+        t.rows.push_back(choice(k_ao_samples, "AO SAMPLES", {"8", "12", "24"}, std::size_t(std::clamp(s.ao_samples, 0, 2)), "More samples reduce noise and increase GPU time."));
+        t.rows.push_back(choice(k_ao_range, "AO DISTANCE", {"30 m", "60 m", "100 m"}, std::size_t(std::clamp(s.ao_range, 0, 2)), "Fade out the effect by this distance."));
+        t.rows.push_back(choice(k_ao_view, "AO VIEW", {"Normal", "Visibility", "Moving mask", "Tiles"}, std::size_t(std::clamp(s.ao_view, 0, 3)), "Inspect shading, moving surfaces or areas selected for sampling."));
+#endif
         t.rows.push_back(toggle(kRowSunShadows, "SUN SHADOWS", s.sun_shadows,
                                 "Real shadows of the cars on the road, cast by the sun or, at night, the moon. "
                                 "None in tunnels and under bridges. Sharper with ANTI-ALIASING at 4x or more. Drawn only."));
@@ -2129,6 +2139,12 @@ bool apply_edit(Settings& s, const Edit& e) {
     case kRowMoon: s.moon = v != 0; return true;
     case kRowSurfaceDetail: s.surface_detail = v != 0; return true;
     case kRowAmbientOcclusion: s.ambient_occlusion = v != 0; return true;
+    case k_ao_moving: s.ao_moving = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_world: s.ao_world = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_radius: s.ao_radius = int(std::min<std::size_t>(e.value, 2)); return true;
+    case k_ao_samples: s.ao_samples = int(std::min<std::size_t>(e.value, 2)); return true;
+    case k_ao_range: s.ao_range = int(std::min<std::size_t>(e.value, 2)); return true;
+    case k_ao_view: s.ao_view = int(std::min<std::size_t>(e.value, 3)); return true;
     case kRowSunShadows: s.sun_shadows = v != 0; return true;   // sunshadow
     case kRowPropShadows: s.prop_shadows = v != 0; return true;   // propshadow1
     case kRowTunnelLights: s.tunnel_lights = int(std::min<std::size_t>(v, 2)); return true;   // nightfix, xboxglow

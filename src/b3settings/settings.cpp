@@ -118,6 +118,12 @@ const Key kKeys[] = {
     {"moon", &Settings::moon, nullptr, 0, 0},
     {"surface_detail", &Settings::surface_detail, nullptr, 0, 0},
     {"ambient_occlusion", &Settings::ambient_occlusion, nullptr, 0, 0},
+    {"ao_moving", nullptr, &Settings::ao_moving, 0, 5},
+    {"ao_world", nullptr, &Settings::ao_world, 0, 5},
+    {"ao_radius", nullptr, &Settings::ao_radius, 0, 2},
+    {"ao_samples", nullptr, &Settings::ao_samples, 0, 2},
+    {"ao_range", nullptr, &Settings::ao_range, 0, 2},
+    {"ao_view", nullptr, &Settings::ao_view, 0, 3},
     {"sun_shadows", &Settings::sun_shadows, nullptr, 0, 0},                // sunshadow (drawn only)
     {"prop_shadows", &Settings::prop_shadows, nullptr, 0, 0},              // propshadow1 (drawn only)
     {"tunnel_lights", nullptr, &Settings::tunnel_lights, 0, 3},           // nightfix, xboxglow (drawn only; 3 read as 2)

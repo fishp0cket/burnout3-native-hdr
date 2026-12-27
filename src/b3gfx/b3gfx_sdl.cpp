@@ -38,6 +38,7 @@
 #include "hdr/output.h"
 #if defined(_WIN32) && defined(B3_HDR_SHADERS)
 #include "hdr/bytecode.h"
+#include "hdr/contact_bytecode.h"
 #endif
 
 // perf3 (include/b3gfx/perf.h): frame timing capture. The SDL_GPU calls that matter are wrapped here, so a pass, a draw, a
@@ -1499,7 +1500,7 @@ private:
                                   // size or the scale changes; per set: an F12 shot's failure leaves the window's alone)
         // photo2 (FrameParams::Dof): the depth pre-pass (single-sample, sampled), its colour target (writes off), the
         // half-size buffers W (prep) and G (gather); made on first use
-        SDL_GPUTexture *dof_depth = nullptr, *dof_colour = nullptr;
+        SDL_GPUTexture *ao_motion_depth = nullptr, *dof_depth = nullptr, *dof_colour = nullptr;
         // scenedepth: the scene pass's depth target (R32F, the scene's sample count) and its single-sample resolve (MSAA)
         SDL_GPUTexture *sd = nullptr, *sd_res = nullptr, *sd_fix = nullptr;   // sd_fix: the resolve with its edges fixed (sdfix.frag)
         Buf dw, dg;
@@ -3263,15 +3264,58 @@ private:
     // depth pre-pass, the scene depth) while their spot pass is on -- else the lamps lit what lies behind it onto it (the
     // owner's AS/C2 car park columns: lit through). By day, or without the spot pass, the depth is as before
     static bool night_solid(const FrameParams& fp, const DrawItem& it) { return it.solid_blend && fp.night.on && fp.night.spot; }
-    bool dof_depth_pass(SDL_GPUCommandBuffer* cmd, Targets& t, const FrameParams& fp, const std::vector<DrawItem>& items) {
+    // Each bit covers a screen tile. Include nearby stationary receivers and the filter margin.
+    std::uint32_t ao_tiles_[20]{};
+    void mark_contact(const FrameParams& fp, const DrawItem& it) {
+        const auto full = [&]() { std::memset(ao_tiles_, 255, sizeof ao_tiles_); };
+        const auto* b = it.bounds;
+        if (b[0] > b[3] || b[1] > b[4] || b[2] > b[5]) return full();
+        float m[16];
+        mat4_mul(fp.view_proj, it.model, m);
+        float lo = 32, hi = 0, top = 20, bottom = 0;
+        const float pad = fp.surface.ao_radius + 0.5f;
+        int behind = 0;
+        for (int c = 0; c < 8; ++c) {
+            const float x = c&1 ? b[3]+pad : b[0]-pad;
+            const float y = c&2 ? b[4]+pad : b[1]-pad;
+            const float z = c&4 ? b[5]+pad : b[2]-pad;
+            auto coord = [&](int k) { return m[k]*x + m[k+4]*y + m[k+8]*z + m[k+12]; };
+            const float w = coord(3);
+            if (w <= 1e-5f) { ++behind; continue; }
+            const float u = 16 * (1 + coord(0)/w), v = 10 * (1 - coord(1)/w);
+            if (!std::isfinite(u) || !std::isfinite(v)) return full();
+            lo = std::min(lo,u); hi = std::max(hi,u);
+            top = std::min(top,v); bottom = std::max(bottom,v);
+        }
+        if (behind == 8) return;
+        if (behind) return full();
+        for (int y = int(std::max(0.f,top-1)); y <= int(std::min(19.f,bottom+1)); ++y)
+            for (int x = int(std::max(0.f,lo-1)); x <= int(std::min(31.f,hi+1)); ++x)
+                ao_tiles_[y] |= 1u << x;
+    }
+    bool dof_depth_pass(SDL_GPUCommandBuffer* cmd, Targets& t, const FrameParams& fp, const std::vector<DrawItem>& items, bool moving = false) {
         if (!ensure_dof_targets(t)) return false;
-        depth_src_ = t.dof_depth;
+        if (moving && !t.ao_motion_depth) {
+            SDL_GPUTextureCreateInfo ti{};
+            ti.type = SDL_GPU_TEXTURETYPE_2D;
+            ti.width = t.w;
+            ti.height = t.h;
+            ti.layer_count_or_depth = 1;
+            ti.num_levels = 1;
+            ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            ti.format = dof_depth_format_;
+            ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            t.ao_motion_depth = create_named(ti, "t.ao_motion_depth");
+            if (!t.ao_motion_depth) return false;
+        }
+        if (moving) std::memset(ao_tiles_, 0, sizeof ao_tiles_);
+        else depth_src_ = t.dof_depth;
         SDL_GPUColorTargetInfo ci{};
         ci.texture = t.dof_colour;
         ci.load_op = SDL_GPU_LOADOP_DONT_CARE;
         ci.store_op = SDL_GPU_STOREOP_DONT_CARE;
         SDL_GPUDepthStencilTargetInfo di{};
-        di.texture = t.dof_depth;
+        di.texture = moving ? t.ao_motion_depth : t.dof_depth;
         di.clear_depth = 0.0f;   // reverse-Z: far
         di.load_op = SDL_GPU_LOADOP_CLEAR;
         di.store_op = SDL_GPU_STOREOP_STORE;
@@ -3284,6 +3328,10 @@ private:
         for (const DrawItem& it : items) {
             if (it.overlay || it.effect || it.shading == Shading::kSky) continue;
             if (it.blend == Blend::kAlpha && it.shading != Shading::kCar && !it.post_fog && !night_solid(fp, it)) continue;
+            if (moving) {
+                if (!it.ao_moving) continue;
+                mark_contact(fp, it);
+            }
             draw_item(pass, cmd, fp, it, ld, bound, bvb, bib, false, true);
         }
         SDL_EndGPURenderPass(pass);
@@ -3644,11 +3692,30 @@ private:
     }
 
     // ---- surface: screen-space ambient occlusion (FrameParams::Surface::ao, shaders/ao.frag) ----
-    struct AoUniforms { float inv[16], vp[16], a[4], b[4], right[4], eye[4]; };
+    struct AoUniforms { float inv[16], vp[16], a[4], b[4], right[4], eye[4], options[4]; std::uint32_t tiles[20]; };
     bool ao_ready() {
         if (ao_failed_) return false;
         if (ao_fs_) return true;
         using namespace shaders;
+#if defined(_WIN32) && defined(B3_HDR_SHADERS)
+        if (d3d12_ || vulkan_) {
+            SDL_GPUShaderCreateInfo si{};
+            si.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+            si.entrypoint = "main";
+            si.num_uniform_buffers = 1;
+            si.num_samplers = d3d12_ ? kD3d12Samplers : 2;   // bind_fs pads D3D12 tables
+            if (d3d12_) {
+                si.format = SDL_GPU_SHADERFORMAT_DXIL;
+                si.code = contact::dxil;
+                si.code_size = sizeof contact::dxil;
+            } else if (vulkan_) {
+                si.format = SDL_GPU_SHADERFORMAT_SPIRV;
+                si.code = contact::spv;
+                si.code_size = sizeof contact::spv;
+            } else return false;
+            ao_fs_ = SDL_CreateGPUShader(dev_, &si);
+        } else
+#endif
         ao_fs_ = shader(ao_frag_spv, sizeof ao_frag_spv, ao_frag_msl, SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 1);
         if (!ao_fs_) {
             SDL_Log("b3gfx: ambient occlusion unavailable: %s", SDL_GetError());
@@ -3695,7 +3762,12 @@ private:
         if (!mat4_invert(fp.view_proj, u.inv)) return false;
         std::memcpy(u.vp, fp.view_proj, sizeof u.vp);
         const FrameParams::Surface& sf = fp.surface;
-        u.a[0] = float(mode); u.a[1] = std::clamp(sf.ao, 0.0f, 2.0f); u.a[2] = std::max(0.05f, sf.ao_radius); u.a[3] = 0;
+        u.a[0] = float(mode); u.a[1] = std::clamp(sf.ao, 0.0f, 2.0f); u.a[2] = std::max(0.05f, sf.ao_radius); u.a[3] = float(sf.ao_samples);
+        u.options[0] = sf.ao_world;
+        u.options[1] = sf.ao_moving;
+        u.options[2] = sf.ao_range;
+        u.options[3] = float(sf.ao_view);
+        std::memcpy(u.tiles, ao_tiles_, sizeof ao_tiles_);
         u.b[0] = 1.0f / float(t.w); u.b[1] = 1.0f / float(t.h);
         u.b[2] = 1.0f / float(std::max<std::uint32_t>(1, t.ao.w)); u.b[3] = 1.0f / float(std::max<std::uint32_t>(1, t.ao.h));
         for (int k = 0; k < 3; ++k) { u.right[k] = fp.right[k]; u.eye[k] = fp.eye[k]; }
@@ -3708,7 +3780,7 @@ private:
         SDL_GPUGraphicsPipeline* p = ao_pipeline(0);
         AoUniforms u{};
         if (!p || !ao_pipeline(fp.surface.debug ? 2 : 1) || !ao_uniforms(t, fp, 0, u)) return false;
-        post_pass(cmd, p, t.ao.t, depth_src_, depth_src_, &u, sizeof u, clamp_sampler_);
+        post_pass(cmd, p, t.ao.t, depth_src_, fp.surface.ao_world >= 0 ? t.ao_motion_depth : depth_src_, &u, sizeof u, clamp_sampler_);
         u.a[0] = 3.0f;
         post_pass(cmd, p, t.ao2.t, depth_src_, t.ao.t, &u, sizeof u, clamp_sampler_);
         return true;
@@ -4229,7 +4301,7 @@ private:
             }
             mixa(fp.key_light.dir); mixa(fp.key_light.colour); mixv(fp.key_light.night);
             const FrameParams::Surface& sf = fp.surface;
-            mixv(sf.relief); mixv(sf.sheen); mixv(sf.fade); mixv(sf.sky); mixv(sf.grazing); mixv(sf.ao); mixv(sf.ao_radius); mixv(sf.debug);
+            mixv(sf.relief); mixv(sf.sheen); mixv(sf.fade); mixv(sf.sky); mixv(sf.grazing); mixv(sf.ao); mixv(sf.ao_radius); mixv(sf.ao_moving); mixv(sf.ao_world); mixv(sf.ao_range); mixv(sf.ao_samples); mixv(sf.ao_view); mixv(sf.debug);
             mixv(hd_shown_);
             const FrameParams::SunShadow& ss = fp.sun_shadow;   // (dev 1.3.0: SUN SHADOWS)
             mixv(ss.on); mixa(ss.view_proj); mixv(ss.depth); mixv(ss.rise); mixv(ss.strength); mixv(ss.lit); mixv(ss.size); mixv(ss.filter);
@@ -4328,7 +4400,7 @@ private:
     }
 
     void release_targets(Targets& t) {
-        for (auto* x : {t.scene, t.scene_resolve, t.bloom_src, t.depth, t.resolve, t.dof_depth, t.dof_colour, t.sd, t.sd_res, t.sd_fix}) if (x) SDL_ReleaseGPUTexture(dev_, x);
+        for (auto* x : {t.scene, t.scene_resolve, t.bloom_src, t.depth, t.resolve, t.dof_depth, t.ao_motion_depth, t.dof_colour, t.sd, t.sd_res, t.sd_fix}) if (x) SDL_ReleaseGPUTexture(dev_, x);
         for (auto* b : {&t.zb[0], &t.zb[1], &t.bh, &t.bq[0], &t.bq[1], &t.bp[0], &t.bp[1], &t.dw, &t.dg, &t.ao, &t.ao2, &t.hz[0], &t.hz[1], &t.rm, &t.rr1[0], &t.rr2[0], &t.rr1[1], &t.rr2[1], &t.nc, &t.mv, &t.ma, &t.mt, &t.mn, &t.mir}) if (b->t) SDL_ReleaseGPUTexture(dev_, b->t);
         t = Targets{};
     }
@@ -5114,7 +5186,8 @@ private:
         // (nightdepth: in the default mode only night's frames: scene_depth_frame)
         // (roadrefl: ROAD REFLECTIONS' frames as night's: measured on an RTX 4080 SUPER at 3440 x 1440 by day, the scene
         // depth made the frame cheaper with the pass and without it than the pre-pass)
-        const bool sdepth = scene_depth_on_ && scene_depth_frame(scene_depth_mode_, sd_night || fp.road_refl.level > 0) && !sd_.broken &&
+        const bool contact_ao = fp.surface.ao > 0 && fp.surface.ao_world >= 0;
+        const bool sdepth = !contact_ao && scene_depth_on_ && scene_depth_frame(scene_depth_mode_, sd_night || fp.road_refl.level > 0) && !sd_.broken &&
                             (fp.dof.on || fp.surface.ao > 0 || fp.motion.on || sd_night || fp.road_refl.level > 0) &&
                             (fp.surface.ao <= 0 || sd_.blend) && dof_ready() && ensure_scene_depth(t);
         depth_src_ = sdepth ? (msaa_ > 1 ? (scene_depth_edge() > 0 ? t.sd_fix : t.sd_res) : t.sd) : t.dof_depth;
@@ -5136,7 +5209,7 @@ private:
         bool depth_drawn = dof;   // the depth pre-pass (once for all who read it)
         const auto depth_pass = [&]() { return sdepth || depth_drawn || (depth_drawn = dof_depth_pass(cmd, t, fp, items)); };
         const bool ao = fp.surface.ao > 0 && dof_ready() && ao_ready() && ensure_buf(t.ao, (t.w + 1) / 2, (t.h + 1) / 2, "t.ao") && ensure_buf(t.ao2, (t.w + 1) / 2, (t.h + 1) / 2, "t.ao2") &&
-                        depth_pass() && (sdepth || ao_pass(cmd, t, fp));
+                        depth_pass() && (!contact_ao || dof_depth_pass(cmd, t, fp, items, true)) && (sdepth || ao_pass(cmd, t, fp));
         // scenedepth: the AO's passes read the opaque scene's depth: the scene pass ends after its opaque draws (colour and
         // depth stored), runs them and resumes
         const bool ao_split = ao && sdepth;

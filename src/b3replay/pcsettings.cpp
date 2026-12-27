@@ -122,7 +122,17 @@ void apply_view(View& v, const b3settings::Settings& s) {
         v.night.lights = p == b3settings::Preset::kLow || p == b3settings::Preset::kPs2 ? 0 : p == b3settings::Preset::kMedium ? 4 : 8;
     }
     v.surface_detail = s.surface_detail;
-    v.ambient_occlusion = false;   // 1.3.0: AMBIENT OCCLUSION held back (noise lines over the picture)
+#ifdef B3_HDR_SHADERS
+    v.ambient_occlusion = s.ambient_occlusion;
+    v.ao_moving = std::clamp(s.ao_moving, 0, 5);
+    v.ao_world = std::clamp(s.ao_world, 0, 5);
+    v.ao_radius = std::clamp(s.ao_radius, 0, 2);
+    v.ao_samples = std::clamp(s.ao_samples, 0, 2);
+    v.ao_range = std::clamp(s.ao_range, 0, 2);
+    v.ao_view = std::clamp(s.ao_view, 0, 3);
+#else
+    v.ambient_occlusion = false;
+#endif
     // SUN SHADOWS (view.h; remaster-features §20), drawn only: 2048 texels from ANTI-ALIASING 4x (the High preset), the
     // softer 5 x 5 kernel at 8x (Ultra), 1024 below (Medium); $B3_SUN_SHADOWS / _SIZE / _FILTER win
     v.sun_shadows = sun_shadows_on(s);
@@ -178,7 +188,10 @@ void scale_options(const b3settings::Settings& s, b3gfx::Options& o) {
     o.warm_sun_shadows = sun_shadows_on(s);
     o.sun_shadow_side = o.warm_sun_shadows ? sun_shadow_side(s) : 0;
     const char* surf = std::getenv("B3_SURFACE");   // (view.cpp surface_from_env: the prototype's switch, AO included)
-    o.warm_ambient_occlusion = surf && *surf && *surf != '0';   // (the AO row is held back in 1.3.0)
+    o.warm_ambient_occlusion = surf && *surf && *surf != '0';
+#ifdef B3_HDR_SHADERS
+    o.warm_ambient_occlusion |= s.ambient_occlusion;
+#endif
     o.warm_road_refl = s.road_reflections > 0;   // roadrefl
     if (const char* e = std::getenv("B3_ROAD_REFL"); e && *e) o.warm_road_refl = std::atoi(e) > 0;
     o.upload_batch = s.upload_batch;   // uploadbatch (ini only)

@@ -148,6 +148,7 @@ jobs:
           )
           # Catch a build which accidentally compiled the SDR-only code path.
           grep -aFq '[HDR] scRGB FP16 active' "$OUT/b3render.dll"
+          (cd "$OUT" && ./Burnout3Launcher.exe --upgrades-hd-test probe04 && cat probe04/hd-check.txt)
           bash tools/render/package_hdr.sh
           bash tools/upgrades/package.sh
       - name: Load the DLL and check the renderer entry points

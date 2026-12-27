@@ -1,10 +1,47 @@
-# Burnout 3 Native • Upgrades 03 gameplay test
+# Burnout 3 Native • Upgrades 03.1 portable gameplay test
 
 Extract the entire Windows artifact into a fresh writable folder. Double-click Play.cmd.
 Choose your own US SLUS-21050 disc image under Game Data on the first run.
 Select Start Game, then Settings > Upgrades. The HUD is already enabled.
 No game assets, ISO, saves or music are provided. This is an unofficial test build.
-Keep your normal installation separate. Skip upstream launcher updates on this copy.
+Keep your normal installation separate. Launch with Play.cmd to check for fork updates.
+
+Updates and transfers
+
+From B3N launcher settings, choose Updates and transfers. Manage.cmd also
+opens this window directly with the game and launcher closed. Choose Off,
+Every launch, Daily (default), Weekly or Every 30 days. Checks run at startup
+only. The default asks before installing. Auto-install is optional. Check now
+works even when periodic checks are off. Open B3N launcher resumes play.
+
+This build follows successful upgrades-dev Windows builds from
+fishp0cket/burnout3-native-hdr. Automatic Actions downloads need GitHub CLI
+installed in Program Files and signed in to github.com with gh auth login.
+Alternatively download the latest matching artifact in a signed-in browser
+and choose Install downloaded ZIP. Verification still needs GitHub online.
+The manager checks the GitHub SHA-256, build number and packaged files.
+It backs up changed binaries and settings in Backups. Saves and user settings
+stay in place. New game keys default to the current build's values.
+When offline a startup check can be skipped. See bin/appdata/native/updates.log.
+
+Migration
+
+Extract beside a previous portable build. Play.cmd on a fresh profile offers
+to copy settings from the most recently configured sibling. For another folder,
+choose Copy settings and select the folder containing the previous Play.cmd.
+Use only trusted local settings backups. They may contain paths. The settings
+archive covers PC options, both preset slots, launcher preferences, controls,
+music modes, mod order and mod INIs. It excludes mod code, the disc, the
+save-folder redirect, update cache, update preferences and PNACH files.
+Imports accept the current PC INI schema (v5), keeping newer keys and ignoring
+unknown ones. Other settings files are restored individually. A backup of
+replaced files sits in Backups, with changed.txt listing affected paths.
+Copy saves and save ZIPs apply separately to portable profile-1.sav through
+profile-5.sav and active-slot.txt. External save locations and legacy profile
+folders are excluded. Existing matching slots are backed up then overwritten.
+To share one preset, load the desired settings in game and close normally.
+Export gameplay preset shares only current gameplay values. Imports leave
+saved A/B slots, paths, controls, progression permission and PNACH choice alone.
 
 Use left/right on Category to select World Tour, Road Rage, Boost, Traffic,
 Display, Crash Physics, Rivals, Presets or HUD. World Tour Mods is off by default. Switch it on and enable

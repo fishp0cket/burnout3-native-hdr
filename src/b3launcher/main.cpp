@@ -3932,6 +3932,26 @@ float settings_launcher(App& a, Ui& ui, float x, float y, float w) {
     // settingsui: the one setting behind the Play page's switch (the game's OPEN THE LAUNCHER AT START)
     setting_row(a, ui, b3settings::launcher_at_start_row(a.settings), x, y, w, 46);
     y += 46 + 6;
+    // The portable fork has a separate feed and transfer manager. Keep upstream
+    // installation disabled when the fork is packaged with its manager.
+#ifdef _WIN32
+    std::error_code manager_ec;
+    const auto manager = a.exe_dir / ".." / "Upgrades.exe";
+    if (!a.exe_dir.empty() && fs::is_regular_file(manager, manager_ec) &&
+        fs::is_regular_file(a.exe_dir / ".." / "BUILD.txt", manager_ec)) {
+        button(ui, SDL_FRect{x,y,w,44}, "Updates and transfers", Style::kNormal, true,
+               "Close the launcher to manage fork updates, gameplay presets, settings and saves.",
+               [&a,manager]() {
+                   std::string err;
+                   if (auto child=spawn(manager, {"--manage"}, a.exe_dir, {}, &err)) {
+                       release(*child);
+                       a.quit=true;
+                   } else a.inst.note="Could not open Upgrades. Run Manage.cmd.";
+               });
+        y += 54;
+    } else
+#endif
+    {
     b3settings::Row r;
     r.kind = b3settings::RowKind::kToggle;
     r.label = "CHECK FOR UPDATES";
@@ -3954,6 +3974,7 @@ float settings_launcher(App& a, Ui& ui, float x, float y, float w) {
     text(a, a.text->elide(line, kSmall, w - cw - 20), x + cw + 20, y + (44 - a.text->line_height(kSmall)) * 0.5f, kSmall,
          st == update::State::kAvailable ? col::accent : col::faint);
     y += 44;
+    }
     if (!a.exe_dir.empty() && !a.inst.job && installer::can_roll_back(a.exe_dir)) {   // 1.1: the previous version is kept
         y += 10;
         Flow f(ui, x, y, w, 44);
@@ -13406,6 +13427,16 @@ int main(int argc, char** argv) {
     if (const char* f = std::getenv("B3LAUNCHER_CATALOGUE_FILE"); f && *f) a.gm.file = f;   // getmods: the same for the mod list
     a.pads_unfocused = !shot_dir.empty();   // robust2: the checks' virtual pad drives a hidden window
     if (!shot_dir.empty()) a.upd.net = false;
+#ifdef _WIN32
+    else if (!a.exe_dir.empty() && [&] {
+        std::error_code ec;
+        return fs::is_regular_file(a.exe_dir / ".." / "BUILD.txt",ec) &&
+               fs::is_regular_file(a.exe_dir / ".." / "Upgrades.exe",ec);
+    }()) {
+        a.cfg.update=update::Cache{};
+        a.cfg.update.enabled=false;
+    }
+#endif
     else if (update::due(a.cfg.update, unix_now())) start_update_check(a);
     if (!a.game.ok) a.page = kGame;   // the first thing to set
     a.in_content = true;              // its first button focused (START GAME, or Choose folder)

@@ -37,6 +37,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Compile and test the portable update manager
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tools/upgrades/schema.py
+          if ($LASTEXITCODE) { throw 'Settings schema failed' }
+          $cs = @(Get-ChildItem tools/upgrades/*.cs | ForEach-Object { $_.FullName })
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:Upgrades.exe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Schema.cs @cs
+          if ($LASTEXITCODE) { throw 'Manager compilation failed' }
+          $test = Start-Process -FilePath "$pwd\Upgrades.exe" -ArgumentList '--test' -PassThru -Wait -RedirectStandardOutput manager.out -RedirectStandardError manager.err
+          Get-Content manager.out,manager.err
+          if ($test.ExitCode) { throw 'Settings transfer or update tests failed' }
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: MSYS
@@ -155,7 +167,7 @@ jobs:
       - name: Upload portable Windows test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: B3-Upgrades-03-Win64-${{ github.run_number }}
+          name: B3-Upgrades-Win64-${{ github.run_number }}
           path: build-win/upgrades/
           if-no-files-found: error
           retention-days: 14

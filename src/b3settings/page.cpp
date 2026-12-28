@@ -101,6 +101,7 @@ enum : std::uint32_t {
     kRowWorldTourTraffic = 724, kRowWorldTourTrafficCheck = 725,   // wttraffic: the WORLD TOUR section
     kRowExtrasCount = 726,   // extrascount: EXTRAS COUNT FOR PROGRESS (the PROGRESS section, the tab's first)
     k_ao_moving = 0x15300, k_ao_world, k_ao_radius, k_ao_samples, k_ao_range, k_ao_view,
+    k_ao_world_radius, k_ao_bias, k_ao_contrast, k_ao_falloff, k_ao_body, k_ao_tyre, k_ao_softness,
     kUp_hold = 0x15200, kUp_quick, kUp_steer, kUp_impact, kUp_blast, kUp_catchup, kUp_aggro, kUp_pace, kUp_grid, kUp_seconds, kUp_import, kUp_longlaps, kUp_slot, kUp_save, kUp_load, kUp_reset,
     kUp_category = 0x15100, kUp_gravity, kUp_laps,
     kUp_enable = 0x15000, kUp_lift, kUp_crash, kUp_breaker, kUp_hits, kUp_damage_off, kUp_timer, kUp_infinite, kUp_drain, kUp_earn, kUp_deform, kUp_reach,
@@ -620,16 +621,6 @@ Content build_content(const Settings& s, const Env& env) {
                                     std::size_t(std::clamp(s.window_light, 0, 4)),
                                     "The colour of lit windows at night. As set: each building's own, as the night lights give it. "
                                     "Warm, Neutral or Cool: every lit window that colour. Mixed: each window one of the three. Drawn only."));
-#ifdef B3_HDR_SHADERS
-        t.rows.push_back(toggle(kRowAmbientOcclusion, "AMBIENT OCCLUSION", s.ambient_occlusion,
-                                "Experimental contact shading. Start with the dynamic effect only."));
-        t.rows.push_back(choice(k_ao_moving, "DYNAMIC AO", {"0%", "20%", "40%", "60%", "80%", "100%"}, std::size_t(std::clamp(s.ao_moving, 0, 5)), "Contacts involving cars, traffic or moving props, including on the road."));
-        t.rows.push_back(choice(k_ao_world, "ENVIRONMENT AO", {"0%", "20%", "40%", "60%", "80%", "100%"}, std::size_t(std::clamp(s.ao_world, 0, 5)), "Extra shading between fixed surfaces. Zero skips distant static areas."));
-        t.rows.push_back(choice(k_ao_radius, "AO RADIUS", {"0.35 m", "0.65 m", "1.2 m"}, std::size_t(std::clamp(s.ao_radius, 0, 2)), "Maximum separation for local shading."));
-        t.rows.push_back(choice(k_ao_samples, "AO SAMPLES", {"8", "12", "24"}, std::size_t(std::clamp(s.ao_samples, 0, 2)), "More samples reduce noise and increase GPU time."));
-        t.rows.push_back(choice(k_ao_range, "AO DISTANCE", {"30 m", "60 m", "100 m"}, std::size_t(std::clamp(s.ao_range, 0, 2)), "Fade out the effect by this distance."));
-        t.rows.push_back(choice(k_ao_view, "AO VIEW", {"Normal", "Visibility", "Moving mask", "Tiles"}, std::size_t(std::clamp(s.ao_view, 0, 3)), "Inspect shading, moving surfaces or areas selected for sampling."));
-#endif
         t.rows.push_back(toggle(kRowSunShadows, "SUN SHADOWS", s.sun_shadows,
                                 "Real shadows of the cars on the road, cast by the sun or, at night, the moon. "
                                 "None in tunnels and under bridges. Sharper with ANTI-ALIASING at 4x or more. Drawn only."));
@@ -1261,6 +1252,29 @@ Content build_content(const Settings& s, const Env& env) {
                                   env.save_status));
         c.tabs.push_back(std::move(t));
     }
+#ifdef B3_HDR_SHADERS
+    {
+        Tab t{"AO", {}};
+        t.rows.push_back(toggle(kRowAmbientOcclusion, "AMBIENT OCCLUSION", s.ambient_occlusion,
+                                "Switch the entire AO experiment on or off. Use Split to compare the same frame."));
+        t.rows.push_back(choice(k_ao_view, "AO VIEW", {"Normal", "Visibility", "Moving mask", "Tiles", "Split", "Raw AO", "Depth", "Normals", "Contact only"}, std::size_t(std::clamp(s.ao_view, 0, 8)), "Split shows original left and shaded right. Raw AO skips filtering. Contact only isolates chassis and tyres."));
+        t.rows.push_back(section(180, "SCREEN SPACE"));
+        t.rows.push_back(slider(k_ao_moving, "DYNAMIC AO", 26, std::size_t(std::clamp(s.ao_moving, 0, 25)), std::to_string(20*s.ao_moving)+"%", "Strength for contacts involving a car or moving prop. Each step adds 20%."));
+        t.rows.push_back(slider(k_ao_world, "ENVIRONMENT AO", 26, std::size_t(std::clamp(s.ao_world, 0, 25)), std::to_string(20*s.ao_world)+"%", "Shading between fixed surfaces. Zero limits sampling to moving objects and their surroundings."));
+        t.rows.push_back(choice(k_ao_radius, "DYNAMIC RADIUS", {"0.35 m", "0.65 m", "1.2 m", "1.8 m", "2.4 m", "3 m"}, std::size_t(std::clamp(s.ao_radius, 0, 5)), "Reach of contacts involving moving objects, including on nearby scenery."));
+        t.rows.push_back(choice(k_ao_world_radius, "WORLD RADIUS", {"0.35 m", "0.65 m", "1.2 m", "1.8 m", "2.4 m", "3 m"}, std::size_t(std::clamp(s.ao_world_radius, 0, 5)), "Reach of contacts between fixed surfaces."));
+        t.rows.push_back(choice(k_ao_samples, "AO SAMPLES", {"8", "12", "24", "32", "48"}, std::size_t(std::clamp(s.ao_samples, 0, 4)), "Higher counts reduce noise and increase GPU time."));
+        t.rows.push_back(choice(k_ao_range, "AO DISTANCE", {"30 m", "60 m", "100 m"}, std::size_t(std::clamp(s.ao_range, 0, 2)), "Fade the effect out by this distance."));
+        t.rows.push_back(choice(k_ao_bias, "AO BIAS", {"0", "0.025", "0.05", "0.10", "0.15", "0.20"}, std::size_t(std::clamp(s.ao_bias, 0, 5)), "Raise to reduce false shadows on flat surfaces."));
+        t.rows.push_back(choice(k_ao_contrast, "AO CONTRAST", {"0.5x", "1x", "2x", "3x", "4x"}, std::size_t(std::clamp(s.ao_contrast, 0, 4)), "Raises the filtered visibility to this power. Higher settings deepen shadows."));
+        t.rows.push_back(choice(k_ao_falloff, "AO FALLOFF", {"Slow", "Linear", "Fast"}, std::size_t(std::clamp(s.ao_falloff, 0, 2)), "Slow keeps more shading near the edge of the radius."));
+        t.rows.push_back(section(181, "VEHICLE CONTACT"));
+        t.rows.push_back(slider(k_ao_body, "CHASSIS", 6, std::size_t(std::clamp(s.ao_body, 0, 5)), std::to_string(20*s.ao_body)+"%", "Soft contact shading on the road beneath nearby vehicles. Independent of dynamic AO."));
+        t.rows.push_back(slider(k_ao_tyre, "TYRES", 6, std::size_t(std::clamp(s.ao_tyre, 0, 5)), std::to_string(20*s.ao_tyre)+"%", "Local contacts at wheel positions. Fades as the tyres lift off the ground."));
+        t.rows.push_back(choice(k_ao_softness, "CONTACT SOFTNESS", {"Tight", "Medium", "Soft", "Wide"}, std::size_t(std::clamp(s.ao_softness, 0, 3)), "Width of the soft edge around the chassis and tyre contacts."));
+        c.tabs.push_back(std::move(t));
+    }
+#endif
     {   // sdk2b: the code mods' rows (a section per mod), then DEVELOPER MODS: the last row of the last tab
         Tab t{"MODS", {}};
         Tab u{"UPGRADES", {}};
@@ -2139,12 +2153,19 @@ bool apply_edit(Settings& s, const Edit& e) {
     case kRowMoon: s.moon = v != 0; return true;
     case kRowSurfaceDetail: s.surface_detail = v != 0; return true;
     case kRowAmbientOcclusion: s.ambient_occlusion = v != 0; return true;
-    case k_ao_moving: s.ao_moving = int(std::min<std::size_t>(e.value, 5)); return true;
-    case k_ao_world: s.ao_world = int(std::min<std::size_t>(e.value, 5)); return true;
-    case k_ao_radius: s.ao_radius = int(std::min<std::size_t>(e.value, 2)); return true;
-    case k_ao_samples: s.ao_samples = int(std::min<std::size_t>(e.value, 2)); return true;
+    case k_ao_moving: s.ao_moving = int(std::min<std::size_t>(e.value, 25)); return true;
+    case k_ao_world: s.ao_world = int(std::min<std::size_t>(e.value, 25)); return true;
+    case k_ao_radius: s.ao_radius = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_samples: s.ao_samples = int(std::min<std::size_t>(e.value, 4)); return true;
     case k_ao_range: s.ao_range = int(std::min<std::size_t>(e.value, 2)); return true;
-    case k_ao_view: s.ao_view = int(std::min<std::size_t>(e.value, 3)); return true;
+    case k_ao_view: s.ao_view = int(std::min<std::size_t>(e.value, 8)); return true;
+    case k_ao_world_radius: s.ao_world_radius = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_bias: s.ao_bias = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_contrast: s.ao_contrast = int(std::min<std::size_t>(e.value, 4)); return true;
+    case k_ao_falloff: s.ao_falloff = int(std::min<std::size_t>(e.value, 2)); return true;
+    case k_ao_body: s.ao_body = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_tyre: s.ao_tyre = int(std::min<std::size_t>(e.value, 5)); return true;
+    case k_ao_softness: s.ao_softness = int(std::min<std::size_t>(e.value, 3)); return true;
     case kRowSunShadows: s.sun_shadows = v != 0; return true;   // sunshadow
     case kRowPropShadows: s.prop_shadows = v != 0; return true;   // propshadow1
     case kRowTunnelLights: s.tunnel_lights = int(std::min<std::size_t>(v, 2)); return true;   // nightfix, xboxglow

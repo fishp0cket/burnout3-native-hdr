@@ -14,11 +14,23 @@ int main(){
  Settings s; Env env;
  {
    Settings test;
-   assert(!test.ambient_occlusion && test.ao_world==0 && test.ao_moving==3);
-   assert(apply_edit(test,{373,1}) && test.ambient_occlusion);
-   for(int i=0;i<6;++i) assert(apply_edit(test,{0x15300+i,999}));
-   assert(test.ao_moving==5 && test.ao_world==5 && test.ao_radius==2);
-   assert(test.ao_samples==2 && test.ao_range==2 && test.ao_view==3);
+   assert(!test.ambient_occlusion && test.ao_world==0 && test.ao_moving==5);
+   auto content=build_content(test,env);
+   int count=0;
+   for(const auto& tab:content.tabs) for(const auto& row:tab.rows){
+     bool ao=row.id==373 || (row.id>=0x15300 && row.id<0x15300+13);
+     if(!ao)continue;
+     assert(tab.label=="AO");
+     assert(apply_edit(test,{row.id,999}));
+     ++count;
+   }
+   assert(count==14 && test.ambient_occlusion);
+   assert(test.ao_moving==25 && test.ao_world==25 && test.ao_radius==5 && test.ao_world_radius==5);
+   assert(test.ao_samples==4 && test.ao_range==2 && test.ao_view==8);
+   assert(test.ao_body==5 && test.ao_tyre==5 && test.ao_softness==3);
+   assert(from_ini(to_ini(test))==test);
+   auto old=from_ini("version=5\nao_moving=3\nao_view=1\nao_radius=1\n");
+   assert(old.ao_moving==3 && old.ao_view==1 && old.ao_radius==1);
  }
  auto add=[&](unsigned id,std::string label,bool sec){
    Row r;r.id=id;r.label=label;r.kind=sec?RowKind::kSection:RowKind::kToggle;

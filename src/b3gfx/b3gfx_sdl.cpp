@@ -3692,7 +3692,10 @@ private:
     }
 
     // ---- surface: screen-space ambient occlusion (FrameParams::Surface::ao, shaders/ao.frag) ----
-    struct AoUniforms { float inv[16], vp[16], a[4], b[4], right[4], eye[4], options[4]; std::uint32_t tiles[20]; };
+    struct AoUniforms { float inv[16], vp[16], a[4], b[4], right[4], eye[4], options[4]; std::uint32_t tiles[20];
+        float tuning[4], contact_params[4], cars[8][9][4];
+    };
+    static_assert(sizeof(AoUniforms) == (13+5+2+72)*16);
     bool ao_ready() {
         if (ao_failed_) return false;
         if (ao_fs_) return true;
@@ -3767,6 +3770,15 @@ private:
         u.options[1] = sf.ao_moving;
         u.options[2] = sf.ao_range;
         u.options[3] = float(sf.ao_view);
+        u.tuning[0] = sf.ao_world < 0 ? sf.ao_radius : sf.world_radius;
+        u.tuning[1] = sf.bias;
+        u.tuning[2] = sf.contrast;
+        u.tuning[3] = sf.falloff;
+        u.contact_params[0] = sf.body_gain;
+        u.contact_params[1] = sf.tyre_gain;
+        u.contact_params[2] = sf.softness;
+        u.contact_params[3] = float(sf.contacts);
+        std::memcpy(u.cars, sf.footprint, sizeof u.cars);
         std::memcpy(u.tiles, ao_tiles_, sizeof ao_tiles_);
         u.b[0] = 1.0f / float(t.w); u.b[1] = 1.0f / float(t.h);
         u.b[2] = 1.0f / float(std::max<std::uint32_t>(1, t.ao.w)); u.b[3] = 1.0f / float(std::max<std::uint32_t>(1, t.ao.h));
@@ -4302,6 +4314,9 @@ private:
             mixa(fp.key_light.dir); mixa(fp.key_light.colour); mixv(fp.key_light.night);
             const FrameParams::Surface& sf = fp.surface;
             mixv(sf.relief); mixv(sf.sheen); mixv(sf.fade); mixv(sf.sky); mixv(sf.grazing); mixv(sf.ao); mixv(sf.ao_radius); mixv(sf.ao_moving); mixv(sf.ao_world); mixv(sf.ao_range); mixv(sf.ao_samples); mixv(sf.ao_view); mixv(sf.debug);
+            mixv(sf.world_radius); mixv(sf.bias); mixv(sf.contrast); mixv(sf.falloff);
+            mixv(sf.body_gain); mixv(sf.tyre_gain); mixv(sf.softness); mixv(sf.contacts);
+            mix(sf.footprint, sizeof(sf.footprint[0])*sf.contacts);
             mixv(hd_shown_);
             const FrameParams::SunShadow& ss = fp.sun_shadow;   // (dev 1.3.0: SUN SHADOWS)
             mixv(ss.on); mixa(ss.view_proj); mixv(ss.depth); mixv(ss.rise); mixv(ss.strength); mixv(ss.lit); mixv(ss.size); mixv(ss.filter);

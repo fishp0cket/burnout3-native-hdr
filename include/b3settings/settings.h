@@ -152,12 +152,19 @@ struct Settings {
     bool moon = true;
     bool surface_detail = false;
     bool ambient_occlusion = false;
-    int ao_moving = 3;
+    int ao_moving = 5;
     int ao_world = 0;
-    int ao_radius = 1;
-    int ao_samples = 1;
+    int ao_radius = 2;
+    int ao_samples = 2;
     int ao_range = 1;
     int ao_view = 0;
+    int ao_world_radius = 2;
+    int ao_bias = 2;
+    int ao_contrast = 2;
+    int ao_falloff = 1;
+    int ao_body = 4;
+    int ao_tyre = 5;
+    int ao_softness = 2;
     // SUN SHADOWS (remaster-features §19), drawn only, off by default: the cars' shadows from the sun (the moon at night)
     // on the road. The map's size and kernel follow ANTI-ALIASING (b3replay::apply_view); the PS2 and Low presets turn it off
     bool sun_shadows = false;

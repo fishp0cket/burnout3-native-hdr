@@ -2123,6 +2123,63 @@ void View::rain_frame(const Frame& f, float aspect, b3gfx::FrameParams& fp) cons
     fp.sun_colour[3] = 0;   // the cars' env map: no sun blob
 }
 
+// Project the game's live vehicle shadow boxes and wheels onto the local road plane.
+static void contact_footprints(const Frame& f, b3gfx::FrameParams::Surface& sf) {
+    const float* eye = f.cam.m.r[3];
+    float distances[8]{};
+    for (const auto& v : f.vehicles) {
+        const auto& s = v.shadow;
+        if (!s.cast || v.own_hidden || !(s.dist >= 0 && s.dist < 3)) continue;
+        const float lift = std::max(0.f, s.dist - s.radius);
+        const float opacity = std::max(0.f, 1.f - lift/1.4f) * traffic_fade(v, f.fx.now, eye);
+        if (!(opacity > 0.01f)) continue;
+        const auto* centre = s.ess.r[3];
+        float d2 = 0;
+        for (int k=0; k<3; ++k) d2 += (centre[k]-eye[k])*(centre[k]-eye[k]);
+        if (!(d2 < sf.ao_range*sf.ao_range)) continue;
+        int slot = sf.contacts;
+        if (slot == 8) {
+            slot = int(std::max_element(distances, distances+8)-distances);
+            if (d2 >= distances[slot]) continue;
+        }
+        float n[3], fw[3];
+        auto unit = [](float* p) {
+            const float l = std::sqrt(p[0]*p[0]+p[1]*p[1]+p[2]*p[2]);
+            if (!(l > 0.001f)) return false;
+            for (int k=0;k<3;++k) p[k] /= l;
+            return true;
+        };
+        std::copy_n(s.normal,3,n);
+        if (!unit(n)) continue;
+        const auto* at = s.ess.r[2];
+        const float vertical = at[0]*n[0]+at[1]*n[1]+at[2]*n[2];
+        for (int k=0;k<3;++k) fw[k] = at[k]-vertical*n[k];
+        if (!unit(fw)) continue;
+        auto& box = sf.footprint[slot];
+        std::memset(box,0,sizeof box);
+        distances[slot] = d2;
+        if (sf.contacts < 8) ++sf.contacts;
+        const float shift = 0.5f*(s.sup[2]+s.inf[2]);
+        for (int k=0;k<3;++k) {
+            box[0][k] = centre[k] - (k==1 ? s.dist : 0.f) + shift*fw[k];
+            box[1][k] = n[k];
+            box[2][k] = fw[k];
+        }
+        box[0][3] = opacity;
+        box[1][3] = std::clamp(0.5f*(s.sup[0]-s.inf[0]),0.7f,1.6f);
+        box[2][3] = std::clamp(0.5f*(s.sup[2]-s.inf[2]),1.5f,7.f);
+        for (int w=0; w<std::min(6,v.nwheel); ++w) {
+            const auto* p = v.wheel[w].r[3];
+            float height = 0;
+            for (int k=0;k<3;++k) {
+                box[3+w][k] = p[k];
+                height += (p[k]-box[0][k])*n[k];
+            }
+            box[3+w][3] = std::clamp(1.f-std::max(0.f,height-std::max(0.25f,s.radius))/0.45f,0.f,1.f);
+        }
+    }
+}
+
 void View::post_frame(const Frame& f, float display_aspect, b3gfx::FrameParams& fp) const {
     // TUNNEL LIGHTS (§35.4): the fittings glow by day (xboxglow §35.5: Xbox, its own gain)
     fp.day_glow = tunnel_lights && day_route && !night_on(f) ? (tunnel_lights >= 2 ? xbox_glow_gain() : 1.0f) : 0.0f;
@@ -2138,11 +2195,23 @@ void View::post_frame(const Frame& f, float display_aspect, b3gfx::FrameParams& 
             auto& sf = fp.surface;
             sf.ao_world = 0.2f * float(ao_world);
             sf.ao_moving = 0.2f * float(ao_moving);
-            sf.ao = ao_view ? 1.0f : std::max(sf.ao_world, sf.ao_moving);
-            sf.ao_radius = ao_radius == 0 ? 0.35f : ao_radius == 1 ? 0.65f : 1.2f;
-            sf.ao_samples = ao_samples == 0 ? 8 : ao_samples == 1 ? 12 : 24;
+            constexpr float radii[] = {0.35f,0.65f,1.2f,1.8f,2.4f,3.f};
+            constexpr int samples[] = {8,12,24,32,48};
+            constexpr float biases[] = {0,0.025f,0.05f,0.10f,0.15f,0.20f};
+            constexpr float powers[] = {0.5f,1,2,3,4};
+            sf.ao_radius = radii[ao_radius];
+            sf.world_radius = radii[ao_world_radius];
+            sf.ao_samples = samples[ao_samples];
+            sf.bias = biases[ao_bias];
+            sf.contrast = powers[ao_contrast];
+            sf.falloff = float(ao_falloff);
+            sf.body_gain = float(ao_body)*0.2f;
+            sf.tyre_gain = float(ao_tyre)*0.2f;
+            sf.softness = 0.2f+0.2f*float(ao_softness);
+            sf.ao = ao_view ? 1.f : std::max({sf.ao_world,sf.ao_moving,sf.body_gain,sf.tyre_gain});
             sf.ao_range = ao_range == 0 ? 30.f : ao_range == 1 ? 60.f : 100.f;
-            sf.debug = ao_view != 0;
+            if (ao_body || ao_tyre) contact_footprints(f,sf);
+            sf.debug = ao_view != 0 && ao_view != 4;
             sf.ao_view = ao_view;
         }
     }

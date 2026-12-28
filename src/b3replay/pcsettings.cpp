@@ -124,12 +124,19 @@ void apply_view(View& v, const b3settings::Settings& s) {
     v.surface_detail = s.surface_detail;
 #ifdef B3_HDR_SHADERS
     v.ambient_occlusion = s.ambient_occlusion;
-    v.ao_moving = std::clamp(s.ao_moving, 0, 5);
-    v.ao_world = std::clamp(s.ao_world, 0, 5);
-    v.ao_radius = std::clamp(s.ao_radius, 0, 2);
-    v.ao_samples = std::clamp(s.ao_samples, 0, 2);
+    v.ao_moving = std::clamp(s.ao_moving, 0, 25);
+    v.ao_world = std::clamp(s.ao_world, 0, 25);
+    v.ao_radius = std::clamp(s.ao_radius, 0, 5);
+    v.ao_samples = std::clamp(s.ao_samples, 0, 4);
     v.ao_range = std::clamp(s.ao_range, 0, 2);
-    v.ao_view = std::clamp(s.ao_view, 0, 3);
+    v.ao_view = std::clamp(s.ao_view, 0, 8);
+    v.ao_world_radius = std::clamp(s.ao_world_radius, 0, 5);
+    v.ao_bias = std::clamp(s.ao_bias, 0, 5);
+    v.ao_contrast = std::clamp(s.ao_contrast, 0, 4);
+    v.ao_falloff = std::clamp(s.ao_falloff, 0, 2);
+    v.ao_body = std::clamp(s.ao_body, 0, 5);
+    v.ao_tyre = std::clamp(s.ao_tyre, 0, 5);
+    v.ao_softness = std::clamp(s.ao_softness, 0, 3);
 #else
     v.ambient_occlusion = false;
 #endif

@@ -387,12 +387,19 @@ struct View {
     std::uint8_t load_race_time = 0;   // todrace: the race's choice when its route loads (the tunnel cover grid is built then)
     // surface (remaster-features §18): GRAPHICS > SURFACE DETAIL / AMBIENT OCCLUSION (pcsettings); $B3_SURFACE* win
     bool surface_detail = false, ambient_occlusion = false;
-    int ao_moving = 3;
+    int ao_moving = 5;
     int ao_world = 0;
-    int ao_radius = 1;
-    int ao_samples = 1;
+    int ao_radius = 2;
+    int ao_samples = 2;
     int ao_range = 1;
     int ao_view = 0;
+    int ao_world_radius = 2;
+    int ao_bias = 2;
+    int ao_contrast = 2;
+    int ao_falloff = 1;
+    int ao_body = 4;
+    int ao_tyre = 5;
+    int ao_softness = 2;
     // SUN SHADOWS (remaster-features §20): GRAPHICS > SUN SHADOWS (pcsettings: the map's side and kernel from ANTI-ALIASING);
     // $B3_SUN_SHADOWS=0 / 1 wins over the row, $B3_SUN_SHADOW_SIZE / _FILTER / _STRENGTH (tuning) over the rest
     bool sun_shadows = false;

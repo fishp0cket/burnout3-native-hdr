@@ -1,4 +1,4 @@
-# Burnout 3 Native • Upgrades 04 portable contact AO test
+# Burnout 3 Native • Upgrades 04.1 portable contact AO test
 
 Extract the entire Windows artifact into a fresh writable folder. Double-click Play.cmd.
 Choose your own US SLUS-21050 disc image under Game Data on the first run.
@@ -103,11 +103,17 @@ The launcher respects HD Textures Off. See bin/appdata/native/hd-check.txt for
 a sample decode result. A sample cannot verify the whole pack or its authorship.
 Use HD Textures in the launcher to install or select a missing pack.
 
-Enable Ambient Occlusion under Graphics > Lighting. Start at Dynamic 60%,
-Environment 0%, 0.65 m, 12 samples, 60 m. Compare Normal and Visibility on a
-road near a barrier. Moving mask should show cars and moving props. Tiles shows
-where sampling is allowed and may cover the screen near the camera or with
-missing bounds. A nonzero Environment setting enables full scene sampling.
-Return AO View to Normal after testing. Check for noise, halos and frame time
-in motion. This screen-space experiment cannot see off-screen surfaces.
-No baked data is included.
+Open Settings > AO and enable Ambient Occlusion. Try Split for the original
+left half and shaded right half. For an exaggerated test use 300% Dynamic,
+200% Environment, 1.2 m for both radii, 24 samples, 0.05 bias and 2x contrast.
+Return to Normal after testing. Both strengths reach 500%. Environment above
+zero samples the full screen. Set it to zero to limit work to moving regions.
+Build 04 slider positions are preserved on import.
+
+Visibility includes filtering and contrast. Raw AO shows the combined effect
+before both. Moving mask and Tiles show classification and sampling coverage.
+Depth is distance divided by AO distance. Normals shows surface orientation.
+Contact only isolates the new road shading beneath up to eight nearby cars
+with shadow data. Tyre shading requires wheel positions. Set Chassis and Tyres
+to zero to isolate screen-space AO. Original game shadows remain in Normal.
+This is a development build. No static AO bake or texture pack is bundled.

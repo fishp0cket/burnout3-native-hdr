@@ -9,7 +9,7 @@ using System.Diagnostics;
 using System.Collections.Generic;
 
 static partial class Manager {
-    const string Title="B3 Upgrades 04";
+    const string Title="B3 Upgrades 04.1";
     static bool changed;
     static Label status;
     static bool Ask(string msg){return MessageBox.Show(msg,Title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes;}

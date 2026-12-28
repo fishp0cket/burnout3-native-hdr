@@ -645,6 +645,11 @@ struct FrameParams {
         float ao = 0;                            // ambient occlusion strength (0: off; 1: full)
         float ao_world = -1, ao_moving = 0, ao_range = 0;
         int ao_samples = 12, ao_view = 0;
+        float world_radius = 1.2f, bias = 0.1f, contrast = 1, falloff = 1;
+        float body_gain = 0, tyre_gain = 0, softness = 0.5f;
+        // Nine float4s per nearby car. Ground centre, road normal, heading, six wheel centres.
+        int contacts = 0;
+        float footprint[8][9][4] = {};
         float ao_radius = 1.2f;                  // m, the occlusion's reach in the world
         // weather (§38): a wet road, 0..1 (0: dry): the upward, grey ground of the opaque track darker and mirroring the
         // sky into the frame alpha (Fresnel), which the full-screen specular turns into FrameParams::specular's colour
